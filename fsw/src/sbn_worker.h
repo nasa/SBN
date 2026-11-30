@@ -147,11 +147,16 @@ typedef void (*SBN_Worker_NetJobFunc_t)(SBN_NetRecord_t *NetRec, SBN_BufferDesc_
  *
  * This is intended to be called from the context of a worker thread
  *
+ * This outputs a Job ID which can then be used with SBN_Worker_MarkJobComplete()
+ * to mark when the job is completed.  This status is be communicated to the
+ * main thread by using SBN_Worker_IsJobPending().
+ *
  * @note in some cases the assignment could be NONE.
  *
+ * @param[out] JobIdPtr    Buffer to populate with Job ID
  * @param[out] Assignment  Buffer to populate with next assignment detail
  */
-void SBN_Worker_GetAssignment(SBN_Worker_WorkItem_t *Assignment);
+void SBN_Worker_GetAssignment(uint32 *JobIdPtr, SBN_Worker_WorkItem_t *Assignment);
 
 /**
  * Dispatches an assignment at the net level
@@ -270,5 +275,16 @@ bool SBN_Worker_ScheduleJob(uint32 *JobIdOut, const SBN_Worker_WorkItem_t *Job);
  * @retval false If job is completed (not in progress)
  */
 bool SBN_Worker_IsJobPending(uint32 JobId);
+
+/**
+ * Marks a specific work item as completed by a worker
+ *
+ * Using the JobID that was output from a previous call to SBN_Worker_GetAssignment()
+ * this mark that job as being completed.  Marking it as completed will permit the
+ * main thread to schedule it again.
+ *
+ * @param[in] JobId   The job ID to clear
+ */
+void SBN_Worker_MarkJobComplete(uint32 JobId);
 
 #endif /* SBN_WORKER_H */

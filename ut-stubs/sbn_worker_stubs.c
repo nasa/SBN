@@ -27,6 +27,18 @@
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for SBN_Worker_MarkJobComplete()
+ * ----------------------------------------------------
+ */
+void SBN_Worker_MarkJobComplete(uint32 JobId)
+{
+    UT_GenStub_AddParam(SBN_Worker_MarkJobComplete, uint32, JobId);
+
+    UT_GenStub_Execute(SBN_Worker_MarkJobComplete, Basic, NULL);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for SBN_Worker_DispatchAssignment()
  * ----------------------------------------------------
  */
@@ -81,8 +93,9 @@ void SBN_Worker_EntryPoint(void)
  * Generated stub function for SBN_Worker_GetAssignment()
  * ----------------------------------------------------
  */
-void SBN_Worker_GetAssignment(SBN_Worker_WorkItem_t *Assignment)
+void SBN_Worker_GetAssignment(uint32 *JobIdPtr, SBN_Worker_WorkItem_t *Assignment)
 {
+    UT_GenStub_AddParam(SBN_Worker_GetAssignment, uint32 *, JobIdPtr);
     UT_GenStub_AddParam(SBN_Worker_GetAssignment, SBN_Worker_WorkItem_t *, Assignment);
 
     UT_GenStub_Execute(SBN_Worker_GetAssignment, Basic, NULL);

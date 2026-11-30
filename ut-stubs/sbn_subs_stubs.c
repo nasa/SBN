@@ -41,6 +41,24 @@ SBN_Status_t SBN_SendSubsRequests(void)
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for SBN_Subs_AddToSet()
+ * ----------------------------------------------------
+ */
+bool SBN_Subs_AddToSet(SBN_SubscriptionSet_t *SubSet, CFE_SB_MsgId_t MsgID, CFE_SB_Qos_t QoS)
+{
+    UT_GenStub_SetupReturnBuffer(SBN_Subs_AddToSet, bool);
+
+    UT_GenStub_AddParam(SBN_Subs_AddToSet, SBN_SubscriptionSet_t *, SubSet);
+    UT_GenStub_AddParam(SBN_Subs_AddToSet, CFE_SB_MsgId_t, MsgID);
+    UT_GenStub_AddParam(SBN_Subs_AddToSet, CFE_SB_Qos_t, QoS);
+
+    UT_GenStub_Execute(SBN_Subs_AddToSet, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Subs_AddToSet, bool);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for SBN_Subs_GetPrevChangeEntry()
  * ----------------------------------------------------
  */
@@ -100,6 +118,23 @@ void SBN_Subs_RegisterChange(SBN_SubJournal_t *Journal, bool IsSubscribe, CFE_SB
     UT_GenStub_AddParam(SBN_Subs_RegisterChange, CFE_SB_Qos_t, QoS);
 
     UT_GenStub_Execute(SBN_Subs_RegisterChange, Basic, NULL);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for SBN_Subs_RemoveFromSet()
+ * ----------------------------------------------------
+ */
+bool SBN_Subs_RemoveFromSet(SBN_SubscriptionSet_t *SubSet, SBN_SubCnt_t Idx)
+{
+    UT_GenStub_SetupReturnBuffer(SBN_Subs_RemoveFromSet, bool);
+
+    UT_GenStub_AddParam(SBN_Subs_RemoveFromSet, SBN_SubscriptionSet_t *, SubSet);
+    UT_GenStub_AddParam(SBN_Subs_RemoveFromSet, SBN_SubCnt_t, Idx);
+
+    UT_GenStub_Execute(SBN_Subs_RemoveFromSet, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Subs_RemoveFromSet, bool);
 }
 
 /*
