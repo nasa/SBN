@@ -78,16 +78,16 @@ static inline bool SBN_Worker_IsIdle(void)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-void SBN_Worker_GetAssignment(SBN_Worker_WorkItem_t *Assignment)
+void SBN_Worker_GetAssignment(uint32 *JobIdPtr, SBN_Worker_WorkItem_t *Assignment)
 {
-    OS_time_t WakeupTime;
+    SBN_Worker_WorkItem_t *JobPtr;
+    OS_time_t              WakeupTime;
 
     OS_GetLocalTime(&WakeupTime);
 
-    OS_CondVarLock(SBN_WorkQueue.Sync);
+    memset(Assignment, 0, sizeof(*Assignment));
 
-    ++SBN_WorkQueue.NumCompleted;
-    Assignment->JobType = SBN_Worker_JobType_NONE;
+    OS_CondVarLock(SBN_WorkQueue.Sync);
 
     if (!SBN_WorkQueue.ShouldRun)
     {
@@ -97,10 +97,23 @@ void SBN_Worker_GetAssignment(SBN_Worker_WorkItem_t *Assignment)
 
     while (!SBN_WorkQueue.ShouldExit)
     {
+        /* Check if the completed marker should be advanced */
+        if (SBN_WorkQueue.NumCompleted != SBN_WorkQueue.NumClaimed)
+        {
+            JobPtr = SBN_Worker_GetJob(SBN_WorkQueue.NumCompleted);
+            if (JobPtr->JobType == SBN_Worker_JobType_NONE)
+            {
+                ++SBN_WorkQueue.NumCompleted;
+                continue;
+            }
+        }
+
         if (SBN_Worker_IsPending())
         {
             /* snapshot the job description.  This is small. */
-            *Assignment = *(SBN_Worker_GetJob(SBN_WorkQueue.NumClaimed));
+            JobPtr      = SBN_Worker_GetJob(SBN_WorkQueue.NumClaimed);
+            *Assignment = *JobPtr;
+            *JobIdPtr   = SBN_WorkQueue.NumClaimed;
             ++SBN_WorkQueue.NumClaimed;
 
             /* NOTE: even if the job type is NONE, we claimed it and thus incremented the count.
@@ -190,6 +203,7 @@ void SBN_Worker_EntryPoint(void)
 {
     SBN_Worker_WorkItem_t  Assignment;
     SBN_Worker_TaskCtxt_t *Ctxt;
+    uint32                 ThisJobId;
 
     OS_CondVarLock(SBN_WorkQueue.Sync);
     Ctxt = &SBN_WorkQueue.Tasks[SBN_WorkQueue.NumWorkers];
@@ -206,7 +220,7 @@ void SBN_Worker_EntryPoint(void)
     while (true)
     {
         /* this will pend/block until something interesting is there */
-        SBN_Worker_GetAssignment(&Assignment);
+        SBN_Worker_GetAssignment(&ThisJobId, &Assignment);
 
         if (SBN_WorkQueue.ShouldExit)
         {
@@ -217,6 +231,8 @@ void SBN_Worker_EntryPoint(void)
         {
             SBN_Worker_DispatchAssignment(Ctxt, &Assignment);
         }
+
+        SBN_Worker_MarkJobComplete(ThisJobId);
     }
 
     OS_CondVarLock(SBN_WorkQueue.Sync);
@@ -387,10 +403,30 @@ bool SBN_Worker_IsJobPending(uint32 JobId)
 {
     uint32 Completed;
     uint32 Posted;
+    bool   IsPending;
 
     /* Be sure to read the globals only once, as they can be updated at any time */
     Completed = SBN_WorkQueue.NumCompleted;
     Posted    = SBN_WorkQueue.NumPosted;
 
-    return ((JobId - Completed) < (Posted - Completed));
+    IsPending = ((JobId - Completed) < (Posted - Completed));
+
+    if (IsPending)
+    {
+        /* The JobID still lies within the active queue, so check the flag which indicates if it was done */
+        IsPending = (SBN_Worker_GetJob(JobId)->JobType != SBN_Worker_JobType_NONE);
+    }
+
+    return IsPending;
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in header file for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+void SBN_Worker_MarkJobComplete(uint32 JobId)
+{
+    SBN_Worker_GetJob(JobId)->JobType = SBN_Worker_JobType_NONE;
 }

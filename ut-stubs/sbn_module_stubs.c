@@ -27,6 +27,24 @@
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for SBN_Module_FindBySymName()
+ * ----------------------------------------------------
+ */
+const SBN_ModuleBindingEntry_t *SBN_Module_FindBySymName(const char                     *SymName,
+                                                         const SBN_ModuleBindingEntry_t *BindingList)
+{
+    UT_GenStub_SetupReturnBuffer(SBN_Module_FindBySymName, const SBN_ModuleBindingEntry_t *);
+
+    UT_GenStub_AddParam(SBN_Module_FindBySymName, const char *, SymName);
+    UT_GenStub_AddParam(SBN_Module_FindBySymName, const SBN_ModuleBindingEntry_t *, BindingList);
+
+    UT_GenStub_Execute(SBN_Module_FindBySymName, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Module_FindBySymName, const SBN_ModuleBindingEntry_t *);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for SBN_Module_GetFilterIf()
  * ----------------------------------------------------
  */

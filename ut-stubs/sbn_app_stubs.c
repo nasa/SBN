@@ -124,6 +124,20 @@ SBN_GetPeerRecord(SBN_NetRecord_t *NetRec, SBN_ProcessorID_t ProcessorID, SBN_Sp
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for SBN_Init()
+ * ----------------------------------------------------
+ */
+SBN_Status_t SBN_Init(void)
+{
+    UT_GenStub_SetupReturnBuffer(SBN_Init, SBN_Status_t);
+
+    UT_GenStub_Execute(SBN_Init, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Init, SBN_Status_t);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for SBN_InitInterfaces()
  * ----------------------------------------------------
  */

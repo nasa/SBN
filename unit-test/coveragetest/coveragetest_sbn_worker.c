@@ -20,7 +20,24 @@
 #include "sbn_worker.h"
 #include "sbn_error.h"
 
-void SBN_UT_Worker_IncrementCountHandler(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+static void SBN_UT_Worker_ScheduleJobHandler(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    SBN_Worker_WorkItem_t *Scheduled = UserObj;
+    uint32                 JobIdScheduled;
+
+    if (Scheduled != NULL)
+    {
+        SBN_Worker_ScheduleJob(&JobIdScheduled, Scheduled);
+    }
+
+    /* This is needed to get out of what would be an endless loop otherwise */
+    if (UT_GetStubCount(FuncKey) >= 10)
+    {
+        SBN_WorkQueue.ShouldExit = true;
+    }
+}
+
+static void SBN_UT_Worker_IncrementCountHandler(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
     uint32 *Count = UserObj;
 
@@ -38,23 +55,58 @@ void Test_SBN_Worker_GetAssignment(void)
     /* Test Case For:
      *  void SBN_Worker_GetAssignment(SBN_Worker_WorkItem_t *Assignment);
      */
+    SBN_Worker_WorkItem_t Scheduled;
     SBN_Worker_WorkItem_t Assignment;
+    uint32                JobId1;
+    uint32                JobId2;
+    uint32                JobIdScheduled;
 
     memset(&Assignment, 0xFF, sizeof(Assignment));
+    memset(&Scheduled, 0xFF, sizeof(Scheduled));
+    Scheduled.JobType = SBN_Worker_JobType_PEER_INBOUND;
 
-    ++SBN_WorkQueue.NumPosted;
-    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&Assignment));
+    /* Jobs issued while "ShouldRun" is false get dropped */
+    SBN_WorkQueue.ShouldRun  = false;
+    SBN_WorkQueue.ShouldExit = true;
+    UtAssert_BOOL_FALSE(SBN_Worker_ScheduleJob(&JobIdScheduled, &Scheduled));
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId1, &Assignment));
+    UtAssert_STUB_COUNT(OS_CondVarBroadcast, 1);
+    UtAssert_UINT32_EQ(Assignment.JobType, SBN_Worker_JobType_NONE);
 
-    ++SBN_WorkQueue.NumPosted;
-    SBN_WorkQueue.ShouldRun = true;
-    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&Assignment));
+    SBN_WorkQueue.ShouldExit = false;
+    SBN_WorkQueue.ShouldRun  = true;
+    UtAssert_BOOL_TRUE(SBN_Worker_ScheduleJob(&JobIdScheduled, &Scheduled));
+    UtAssert_BOOL_TRUE(SBN_Worker_ScheduleJob(&JobIdScheduled, &Scheduled));
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId1, &Assignment));
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId2, &Assignment));
+    UtAssert_UINT32_EQ(JobId1, JobIdScheduled - 1);
+    UtAssert_UINT32_EQ(JobId2, JobIdScheduled);
 
-    UT_SetHandlerFunction(UT_KEY(OS_CondVarTimedWait),
-                          SBN_UT_Worker_IncrementCountHandler,
-                          (void *)&SBN_WorkQueue.NumPosted);
-    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&Assignment));
-    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&Assignment));
-    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&Assignment));
+    /* Both jobs should be reported as pending */
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId1));
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId2));
+
+    /* After completing Job 2, Job 1 is still pending */
+    UtAssert_VOIDCALL(SBN_Worker_MarkJobComplete(JobId2));
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId1));
+    UtAssert_BOOL_FALSE(SBN_Worker_IsJobPending(JobId2));
+
+    UT_SetHandlerFunction(UT_KEY(OS_CondVarTimedWait), SBN_UT_Worker_ScheduleJobHandler, &Scheduled);
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId2, &Assignment));
+    UtAssert_VOIDCALL(SBN_Worker_MarkJobComplete(JobId2));
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId2, &Assignment));
+    UtAssert_VOIDCALL(SBN_Worker_MarkJobComplete(JobId2));
+
+    /* A few more jobs in the future, Job 1 is still pending */
+    UtAssert_UINT32_EQ(JobId1, SBN_WorkQueue.NumCompleted);
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId1));
+    UtAssert_VOIDCALL(SBN_Worker_MarkJobComplete(JobId1));
+
+    /* This should advance the "NumCompleted" finally */
+    UtAssert_VOIDCALL(SBN_Worker_GetAssignment(&JobId2, &Assignment));
+    UtAssert_UINT32_EQ(JobId2, SBN_WorkQueue.NumCompleted);
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId2));
+    UtAssert_BOOL_FALSE(SBN_Worker_IsJobPending(JobId1));
 }
 
 static void UT_SBN_Worker_NetJobFunc(SBN_NetRecord_t *NetRec, SBN_BufferDesc_t *BufD, int32 MsgLim)
@@ -264,6 +316,29 @@ void Test_SBN_Worker_IsJobPending(void)
     UtAssert_BOOL_FALSE(SBN_Worker_IsJobPending(JobId));
 }
 
+void Test_SBN_Worker_MarkJobComplete(void)
+{
+    START();
+
+    /* Test Case For:
+     *  void SBN_Worker_MarkJobComplete(uint32 JobId);
+     */
+
+    uint32                JobId;
+    SBN_Worker_WorkItem_t WorkItem;
+
+    /* Setup preconditions - schedule 1 job */
+    SBN_WorkQueue.ShouldRun = true;
+    memset(&WorkItem, 0, sizeof(WorkItem));
+    WorkItem.JobType = SBN_Worker_JobType_NET_INBOUND;
+    UtAssert_BOOL_TRUE(SBN_Worker_ScheduleJob(&JobId, &WorkItem));
+
+    UtAssert_UINT32_EQ(JobId, SBN_WorkQueue.NumCompleted);
+    UtAssert_BOOL_TRUE(SBN_Worker_IsJobPending(JobId));
+    SBN_Worker_MarkJobComplete(JobId);
+    UtAssert_BOOL_FALSE(SBN_Worker_IsJobPending(JobId));
+}
+
 void UT_Setup(void)
 {
     memset(&SBN_WorkQueue, 0, sizeof(SBN_WorkQueue));
@@ -286,4 +361,5 @@ void UtTest_Setup(void)
     ADD_TEST(SBN_Worker_Resume);
     ADD_TEST(SBN_Worker_ScheduleJob);
     ADD_TEST(SBN_Worker_IsJobPending);
+    ADD_TEST(SBN_Worker_MarkJobComplete);
 }
