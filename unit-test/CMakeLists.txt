@@ -25,55 +25,45 @@ set(UT_NAME sbn)
 
 # Use the UT assert public API, and allow direct
 # inclusion of source files that are normally private
-include_directories(${osal_MISSION_DIR}/ut_assert/inc)
+include_directories(${PROJECT_SOURCE_DIR}/fsw/inc)
 include_directories(${PROJECT_SOURCE_DIR}/fsw/src)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/inc)
+
+
+#set(UT_SRC_FILES)
+#foreach(SRCFILE ${APP_SRC_FILES})
+#    file(RELATIVE_PATH SRCPATH ${CMAKE_CURRENT_SOURCE_DIR} ${SBN_APP_SOURCE_DIR}/${SRCFILE})
+#    list(APPEND UT_SRC_FILES ${SRCPATH})
+#endforeach()
+#
+## Compile the source unit under test as a OBJECT
+#add_library(ut_sbn_object OBJECT ${UT_SRC_FILES})
+#
+#target_compile_options(ut_sbn_object PRIVATE ${UT_COVERAGE_COMPILE_FLAGS})
+#target_link_libraries(ut_sbn_object ut_core_api_stubs)
+
+# Compile the source unit under test as a OBJECT
+add_library(ut_sbn_common STATIC coveragetest/sbn_coveragetest_common.c)
+target_link_libraries(ut_sbn_common ut_assert ut_core_api_stubs)
 
 # Generate a dedicated "testrunner" executable that executes the tests for each FSW code unit
 # Although sbn has only one source file, this is done in a loop such that
 # the general pattern should work for several files as well.
-foreach(SRCFILE sbn_app.c sbn_subs.c sbn_pack.c sbn_cmds.c)
+foreach(SRCFILE ${APP_SRC_FILES})
     get_filename_component(UNITNAME "${SRCFILE}" NAME_WE)
 
     set(TESTNAME                "${UT_NAME}-${UNITNAME}")
     set(TESTCASE_SOURCE_FILE    "coveragetest/coveragetest_${UNITNAME}.c")
 
-    # Compile the source unit under test as a OBJECT
-    add_library(ut_${TESTNAME}_object OBJECT
-        ${SBN_APP_SOURCE_DIR}/fsw/src/sbn_app.c
-        ${SBN_APP_SOURCE_DIR}/fsw/src/sbn_cmds.c
-        ${SBN_APP_SOURCE_DIR}/fsw/src/sbn_subs.c
-        ${SBN_APP_SOURCE_DIR}/fsw/src/sbn_pack.c
-    )
+    # Get the base sourcefile name as a module name without path or the
+    # extension, this will be used as the base name of the unit test file.
+    get_filename_component(UNIT_NAME "${SRCFILE}" NAME_WE)
 
-    # Apply the UT_COVERAGE_COMPILE_FLAGS to the units under test
-    # This should enable coverage analysis on platforms that support this
-    target_compile_options(ut_${TESTNAME}_object PRIVATE ${UT_COVERAGE_COMPILE_FLAGS})
+    # Create the coverage test executable
+    # Note: This renders a target named "coverage-cf-${UNIT_NAME}-testrunner"
+    add_cfe_coverage_test(sbn "${UNIT_NAME}" "${TESTCASE_SOURCE_FILE}" "${SBN_APP_SOURCE_DIR}/${SRCFILE}")
 
-    target_link_libraries(ut_${TESTNAME}_object
-        ut_core_api_stubs
-    )
-
-    include_directories(${SBN_APP_SOURCE_DIR})
-
-    # Compile a test runner application, which contains the
-    # actual coverage test code (test cases) and the unit under test
-    add_executable(${TESTNAME}-testrunner
-        ${TESTCASE_SOURCE_FILE}
-        coveragetest/sbn_coveragetest_common.c
-        $<TARGET_OBJECTS:ut_${TESTNAME}_object>
-    )
-
-    # This also needs to be linked with UT_COVERAGE_LINK_FLAGS (for coverage)
-    # This is also linked with any other stub libraries needed,
-    # as well as the UT assert framework
-    target_link_libraries(${TESTNAME}-testrunner
-        ${UT_COVERAGE_LINK_FLAGS}
-	ut_core_api_stubs
-        ut_assert
-    )
-
-    # Add it to the set of tests to run as part of "make test"
-    add_test(${TESTNAME} ${TESTNAME}-testrunner)
+    # Link with the SBN internal stub library
+    target_link_libraries(coverage-sbn-${UNIT_NAME}-testrunner ut_sbn_common ut_sbn_stubs)
 
 endforeach()
