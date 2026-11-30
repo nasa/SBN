@@ -55,8 +55,8 @@ UT_CheckEvent_t EventTest;
 static bool               g_MockUnpackResult = true;
 static SBN_MsgSz_t        g_MockMsgSz        = 0;
 static SBN_MsgType_t      g_MockMsgType      = 0;
-static CFE_ProcessorID_t  g_MockProcessorID  = 0;
-static CFE_SpacecraftID_t g_MockSpacecraftID = 0;
+static SBN_ProcessorID_t  g_MockProcessorID  = 0;
+static SBN_SpacecraftID_t g_MockSpacecraftID = 0;
 
 #define EVENT_CNT(C) UtAssert_True(EventTest.MatchCount == (C), "SBN_UDP_SOCK_EID generated (%d)", EventTest.MatchCount)
 
@@ -75,8 +75,8 @@ static SBN_Status_t SendNetMsgCallback(SBN_MsgType_t type, SBN_MsgSz_t size, voi
 static void PackMsgCallback(void              *buf,
                             SBN_MsgSz_t        size,
                             SBN_MsgType_t      type,
-                            CFE_ProcessorID_t  procID,
-                            CFE_SpacecraftID_t scID,
+                            SBN_ProcessorID_t  procID,
+                            SBN_SpacecraftID_t scID,
                             void              *payload)
 {
     return;
@@ -84,13 +84,25 @@ static void PackMsgCallback(void              *buf,
 
 static void START_fn(const char *fn, int ln)
 {
+    SBN_NetRecord_t  *NetRec;
+    SBN_PeerRecord_t *PeerRec;
+
     UT_ResetState(0);
     printf("Start item %s (%d)\n", fn, ln);
     memset(&SBN_AppData, 0, sizeof(SBN_AppData));
-    SBN_AppData.NetCnt    = 1;
-    NetPtr                = &SBN_AppData.Nets[0];
-    PeerPtr               = &NetPtr->Peers[0];
+
+    NetRec        = &SBN_AppData.NetRecords[1];
+    NetRec->NetId = SBN_NETID_C(CFE_ResourceId_FromInteger(1));
+
+    PeerRec         = &SBN_AppData.PeerRecords[1];
+    PeerRec->PeerId = SBN_PEERID_C(CFE_ResourceId_FromInteger(1));
+    PeerRec->NetId  = NetRec->NetId;
+
+    NetPtr  = SBN_Net_GetIntfData(NetRec);
+    PeerPtr = SBN_Peer_GetIntfData(PeerRec);
+
     NetPtr->PeerCnt       = 1;
+    NetPtr->PeerIds[0]    = PeerRec->PeerId;
     PeerPtr->Net          = NetPtr;
     PeerPtr->ProcessorID  = 1;
     PeerPtr->SpacecraftID = 42;
@@ -345,7 +357,7 @@ static void PollPeer_ConnTimeout(void)
 {
     START();
     memset(&SBN_AppData, 0, sizeof(SBN_AppData));
-    SBN_AppData.NetCnt = 1;
+
     SBN_ProtocolOutlet_t Outlet;
     Outlet.Disconnected = DisconnectCallback;
     Outlet.SendNetMsg   = SendNetMsgCallback;
@@ -534,8 +546,8 @@ static void Recv_SockRecvErr(void)
 static bool SBN_UnpackMsg_Fail(void               *RecvBuf,
                                SBN_MsgSz_t        *MsgSzPtr,
                                SBN_MsgType_t      *MsgTypePtr,
-                               CFE_ProcessorID_t  *ProcessorIDPtr,
-                               CFE_SpacecraftID_t *SpacecraftIDPtr,
+                               SBN_ProcessorID_t  *ProcessorIDPtr,
+                               SBN_SpacecraftID_t *SpacecraftIDPtr,
                                void               *Payload)
 {
     return false;
@@ -553,7 +565,7 @@ static void Recv_UnpackErr(void)
 
     SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet);
     UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, NULL), SBN_ERROR);
-} /* end Recv_UnpackErr() */
+}
 
 static void Recv_GetPeerErr(void)
 {
@@ -561,8 +573,8 @@ static void Recv_GetPeerErr(void)
 
     SBN_MsgType_t      MsgType;
     SBN_MsgSz_t        MsgSz;
-    CFE_ProcessorID_t  ProcessorID;
-    CFE_SpacecraftID_t SpacecraftID;
+    SBN_ProcessorID_t  ProcessorID;
+    SBN_SpacecraftID_t SpacecraftID;
     uint8              PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
     SBN_Unpack_Buf_t   UnpackBuf;
 
@@ -622,15 +634,15 @@ static SBN_Status_t MockSendNetMsg_Test(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz
 static void MockPackMsg_Test(void             *SBNBuf,
                              SBN_MsgSz_t       MsgSz,
                              SBN_MsgType_t     MsgType,
-                             CFE_ProcessorID_t ProcessorID,
-                             CFE_ProcessorID_t SpacecraftID,
+                             SBN_ProcessorID_t ProcessorID,
+                             SBN_ProcessorID_t SpacecraftID,
                              void             *Msg)
 {
 }
 
 /* Mock GetPeer that returns our test peer */
 static SBN_PeerInterface_t *
-MockGetPeer_NewConn(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID)
+MockGetPeer_NewConn(SBN_NetInterface_t *Net, SBN_ProcessorID_t ProcessorID, SBN_SpacecraftID_t SpacecraftID)
 {
     if (ProcessorID == PeerPtr->ProcessorID && SpacecraftID == PeerPtr->SpacecraftID)
     {
@@ -641,7 +653,7 @@ MockGetPeer_NewConn(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_
 
 /* Mock GetPeer that returns our test peer */
 static SBN_PeerInterface_t *
-MockGetPeer_Disconnect(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID)
+MockGetPeer_Disconnect(SBN_NetInterface_t *Net, SBN_ProcessorID_t ProcessorID, SBN_SpacecraftID_t SpacecraftID)
 {
     if (ProcessorID == PeerPtr->ProcessorID && SpacecraftID == PeerPtr->SpacecraftID)
     {
@@ -654,8 +666,8 @@ MockGetPeer_Disconnect(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, C
 static bool MockUnpackMsg_Configurable(void               *SBNBuf,
                                        SBN_MsgSz_t        *MsgSzPtr,
                                        SBN_MsgType_t      *MsgTypePtr,
-                                       CFE_ProcessorID_t  *ProcessorIDPtr,
-                                       CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                       SBN_ProcessorID_t  *ProcessorIDPtr,
+                                       SBN_SpacecraftID_t *SpacecraftIDPtr,
                                        void               *Msg)
 {
     if (g_MockUnpackResult && MsgSzPtr && MsgTypePtr && ProcessorIDPtr && SpacecraftIDPtr)
@@ -676,8 +688,8 @@ static bool MockUnpackMsg_Configurable(void               *SBNBuf,
 static bool MockUnpackMsg_Disconnect(void               *SBNBuf,
                                      SBN_MsgSz_t        *MsgSzPtr,
                                      SBN_MsgType_t      *MsgTypePtr,
-                                     CFE_ProcessorID_t  *ProcessorIDPtr,
-                                     CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                     SBN_ProcessorID_t  *ProcessorIDPtr,
+                                     SBN_SpacecraftID_t *SpacecraftIDPtr,
                                      void               *Msg)
 {
     *MsgSzPtr        = 16;
@@ -691,8 +703,8 @@ static bool MockUnpackMsg_Disconnect(void               *SBNBuf,
 static bool MockUnpackMsg_Nominal(void               *SBNBuf,
                                   SBN_MsgSz_t        *MsgSzPtr,
                                   SBN_MsgType_t      *MsgTypePtr,
-                                  CFE_ProcessorID_t  *ProcessorIDPtr,
-                                  CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                  SBN_ProcessorID_t  *ProcessorIDPtr,
+                                  SBN_SpacecraftID_t *SpacecraftIDPtr,
                                   void               *Msg)
 {
     *MsgSzPtr        = 16;
@@ -710,8 +722,8 @@ static void Recv_NewConn(void)
     SBN_ProtocolOutlet_t Outlet;
     SBN_MsgType_t        MsgType;
     SBN_MsgSz_t          MsgSz;
-    CFE_ProcessorID_t    ProcessorID;
-    CFE_SpacecraftID_t   SpacecraftID;
+    SBN_ProcessorID_t    ProcessorID;
+    SBN_SpacecraftID_t   SpacecraftID;
     uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
 
     /* Configure the mock behavior */
@@ -787,8 +799,8 @@ static void Recv_Disconn(void)
     SBN_ProtocolOutlet_t Outlet;
     SBN_MsgType_t        MsgType;
     SBN_MsgSz_t          MsgSz;
-    CFE_ProcessorID_t    ProcessorID;
-    CFE_SpacecraftID_t   SpacecraftID;
+    SBN_ProcessorID_t    ProcessorID;
+    SBN_SpacecraftID_t   SpacecraftID;
     uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
 
     /* Set up the outlet with all required function pointers */
@@ -833,8 +845,8 @@ static void Recv_Nominal(void)
     SBN_ProtocolOutlet_t Outlet;
     SBN_MsgType_t        MsgType;
     SBN_MsgSz_t          MsgSz;
-    CFE_ProcessorID_t    ProcessorID;
-    CFE_SpacecraftID_t   SpacecraftID;
+    SBN_ProcessorID_t    ProcessorID;
+    SBN_SpacecraftID_t   SpacecraftID;
     uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
 
     /* Set up the outlet with all required function pointers */
@@ -933,14 +945,12 @@ static void UnloadNet_Nominal(void)
 
     SBN_UDP_Net_t *NetData = (SBN_UDP_Net_t *)&(NetPtr->ModulePvt);
 
-    PeerPtr->Connected = true;
-
     OS_OpenCreate(&(NetData->Socket), NULL, 0, 0);
 
     UT_TEST_FUNCTION_RC(SBN_UDP_Ops.UnloadNet(NetPtr), SBN_SUCCESS);
 
-    /* TODO: check what was called? */
-    UtAssert_True(PeerPtr->Connected == false, "Peer still connected (%s)", __func__);
+    UtAssert_STUB_COUNT(OS_close, 1);
+
 } /* end UnloadNet_Nominal() */
 
 void Test_SBN_UDP_UnloadNet(void)

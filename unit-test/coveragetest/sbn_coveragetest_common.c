@@ -18,6 +18,14 @@
 
 #include "sbn_coveragetest_common.h"
 #include "sbn_error.h"
+#include "sbn_worker.h"
+#include "sbn_module.h"
+
+SBN_ModuleBindingEntry_t UT_SBN_MODULE_BINDINGS[SBN_MISSION_MAX_MOD_CNT] = {
+    { NULL, NULL, NULL }
+};
+
+const SBN_ModuleBindingEntry_t *SBN_MODULE_BINDINGS = UT_SBN_MODULE_BINDINGS;
 
 int32 UT_CheckEvent_Hook(void                   *UserObj,
                          int32                   StubRetcode,
@@ -82,7 +90,88 @@ void UT_CheckEvent_Setup(uint16 ExpectedEvent, const char *ExpectedText)
     UT_SetVaHookFunction(UT_KEY(CFE_EVS_SendEvent), UT_CheckEvent_Hook, &EventTest);
 }
 
-SBN_Status_t ProtoInitModule_Nominal(int ProtoVersion, CFE_EVS_EventID_t BaseEID, SBN_ProtocolOutlet_t *Outlet)
+void UT_SBN_AddProtoConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, const char *Proto)
+{
+    SBN_Module_Entry_t *ModEnt = &Tbl->ProtocolModules[Pos];
+
+    strncpy(ModEnt->Name, Proto, sizeof(ModEnt->Name));
+    snprintf(ModEnt->LibSymbol, sizeof(ModEnt->LibSymbol), "SBN_%s_Ops", Proto);
+    snprintf(ModEnt->LibFileName, sizeof(ModEnt->LibFileName), "sbn_%s.so", Proto);
+    ModEnt->BaseEID = 2000 + (100 + Pos);
+
+    if (Tbl->ProtocolCnt <= Pos)
+    {
+        Tbl->ProtocolCnt = 1 + Pos;
+    }
+}
+
+void UT_SBN_AddFilterConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, const char *Filt)
+{
+    SBN_Module_Entry_t *FiltEnt = &Tbl->FilterModules[Pos];
+
+    strncpy(FiltEnt->Name, Filt, sizeof(FiltEnt->Name));
+    snprintf(FiltEnt->LibSymbol, sizeof(FiltEnt->LibSymbol), "SBN_%s_Ops", Filt);
+    snprintf(FiltEnt->LibFileName, sizeof(FiltEnt->LibFileName), "sbn_%s.so", Filt);
+    FiltEnt->BaseEID = 1000 + (100 * Pos);
+
+    if (Tbl->FilterCnt <= Pos)
+    {
+        Tbl->FilterCnt = 1 + Pos;
+    }
+}
+
+void UT_SBN_AddPeerConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, uint8 Net, const char *Proto, const char *Filt)
+{
+    SBN_Peer_Entry_t *PeerEnt = &Tbl->Peers[Pos];
+
+    PeerEnt->ProcessorID  = SBN_UT_LOCAL_PROCESSOR_ID + Pos;
+    PeerEnt->SpacecraftID = SBN_UT_SPACECRAFT_ID;
+    PeerEnt->NetNum       = Net;
+    if (Proto != NULL)
+    {
+        strncpy(PeerEnt->ProtocolName, Proto, sizeof(PeerEnt->ProtocolName));
+    }
+    if (Filt != NULL)
+    {
+        strncpy(PeerEnt->Filters[0], Filt, sizeof(PeerEnt->Filters[0]));
+    }
+    snprintf((char *)PeerEnt->Address, sizeof(PeerEnt->Address), "127.0.0.1:%04u", (unsigned int)Pos + 3000);
+    PeerEnt->TaskFlags = 0;
+
+    if (Tbl->PeerCnt <= Pos)
+    {
+        Tbl->PeerCnt = 1 + Pos;
+    }
+}
+
+void UT_SBN_SetupModuleBinding(const char *Name, void *IfOps)
+{
+    SBN_ModuleBindingEntry_t *BindingEnt = UT_SBN_MODULE_BINDINGS;
+    SBN_ModuleIdx_t           i;
+    static char               ModNameBuf[SBN_MISSION_MAX_MOD_CNT][CFE_MISSION_MAX_API_LEN];
+    static char               SymNameBuf[SBN_MISSION_MAX_MOD_CNT][CFE_MISSION_MAX_API_LEN];
+
+    i = SBN_MISSION_MAX_MOD_CNT;
+    while (i > 0)
+    {
+        --i;
+        if (BindingEnt->ModName == NULL)
+        {
+            strncpy(ModNameBuf[i], Name, sizeof(ModNameBuf[i]));
+            BindingEnt->ModName = ModNameBuf[i];
+
+            snprintf(SymNameBuf[i], sizeof(SymNameBuf[i]), "SBN_%s_Ops", Name);
+            BindingEnt->SymName = SymNameBuf[i];
+
+            BindingEnt->Intf = IfOps;
+
+            break;
+        }
+        ++BindingEnt;
+    }
+}
+
+SBN_Status_t ProtoInitModule_Nominal(int ProtoVersion, SBN_EventID_t BaseEID, SBN_ProtocolOutlet_t *Outlet)
 {
     return SBN_SUCCESS;
 } /* end ProtoInitModule_Nominal() */
@@ -106,8 +195,8 @@ SBN_Status_t InitPeer_Nominal(SBN_PeerInterface_t *Peer)
 SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net,
                                  SBN_MsgType_t      *MsgTypePtr,
                                  SBN_MsgSz_t        *MsgSzPtr,
-                                 CFE_ProcessorID_t  *ProcessorIDPtr,
-                                 CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                 SBN_ProcessorID_t  *ProcessorIDPtr,
+                                 SBN_SpacecraftID_t *SpacecraftIDPtr,
                                  void               *PayloadBuffer)
 {
     *ProcessorIDPtr = 1235;
@@ -159,7 +248,7 @@ SBN_IfOps_t IfOps = { .InitModule   = ProtoInitModule_Nominal,
 
 SBN_IfOps_t *IfOpsPtr = &IfOps;
 
-SBN_Status_t FilterInitModule_Nominal(int FilterVersion, CFE_EVS_EventID_t BaseEID)
+SBN_Status_t FilterInitModule_Nominal(int FilterVersion, SBN_EventID_t BaseEID)
 {
     return SBN_SUCCESS;
 } /* end InitFilterModule() */
@@ -208,10 +297,12 @@ SBN_ConfTbl_t NominalTbl = {.ProtocolModules = {{.Name        = "UDP",
 SBN_ConfTbl_t *NominalTblPtr = &NominalTbl;
 
 /********************************** globals ************************************/
-CFE_ProcessorID_t    ProcessorID  = 1234;
-CFE_SpacecraftID_t   SpacecraftID = 5678;
+SBN_ProcessorID_t    ProcessorID  = SBN_UT_LOCAL_PROCESSOR_ID;
+SBN_SpacecraftID_t   SpacecraftID = SBN_UT_SPACECRAFT_ID;
 SBN_NetInterface_t  *NetPtr       = NULL;
 SBN_PeerInterface_t *PeerPtr      = NULL;
+SBN_NetRecord_t     *NetRec       = NULL;
+SBN_PeerRecord_t    *PeerRec      = NULL;
 
 /* SBN tries to look up the symbol of the protocol or filter module using OS_SymbolLookup, if it
  * finds it (because ES loaded it) it does nothing; if it does not, it tries to load the symbol.
@@ -223,7 +314,7 @@ int32 SymLookHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_S
     static char LastSeen[32] = { 0 };
     char       *SymbolName   = (char *)Context->ArgPtr[1];
 
-    /* this forces the LoadConf_Module() function to call ModuleLoad */
+    /* this forces the SBN_LoadConf_Module() function to call ModuleLoad */
 
     /* we've seen this symbol already, time to load */
     if (!strcmp(SymbolName, LastSeen))
@@ -249,28 +340,81 @@ int32 SymLookHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_S
     } /* end if */
 } /* end SymLookHook() */
 
+/* A handler that bumps the worker count with every call */
+void UT_CondVarWait_Worker_Handler(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    if (SBN_WorkQueue.ShouldExit)
+    {
+        if (SBN_WorkQueue.NumWorkers > 0)
+        {
+            --SBN_WorkQueue.NumWorkers;
+        }
+    }
+    else if (SBN_WorkQueue.NumWorkers < SBN_PLATFORM_NUM_WORKER_TASKS)
+    {
+        ++SBN_WorkQueue.NumWorkers;
+    }
+}
+
+void SBN_UT_Handler_Module_GetProtocolIf(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    const SBN_IfOps_t **ProtoIf = UT_Hook_GetArgValueByName(Context, "ProtoIf", const SBN_IfOps_t **);
+
+    if (ProtoIf != NULL)
+    {
+        *ProtoIf = UserObj;
+    }
+}
+void SBN_UT_Handler_Module_GetFilterIf(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    const SBN_FilterInterface_t **FilterIf =
+        UT_Hook_GetArgValueByName(Context, "FilterIf", const SBN_FilterInterface_t **);
+
+    if (FilterIf != NULL)
+    {
+        *FilterIf = UserObj;
+    }
+}
+
 void START_fn(const char *func, int line)
 {
     UT_ResetState(0);
     printf("Start item %s (%d)\n", func, line);
     memset(&SBN_AppData, 0, sizeof(SBN_AppData));
 
-    NetPtr                = &SBN_AppData.Nets[0];
+    NetRec        = &SBN_AppData.NetRecords[0];
+    NetRec->NetId = SBN_NETID_C(CFE_ResourceId_FromInteger(SBN_PLATFORM_MAX_NETS));
+
+    PeerRec         = &SBN_AppData.PeerRecords[0];
+    PeerRec->PeerId = SBN_PEERID_C(CFE_ResourceId_FromInteger(2 * SBN_MISSION_MAX_PEER_CNT));
+    PeerRec->NetId  = NetRec->NetId;
+
+    NetPtr  = SBN_Net_GetIntfData(NetRec);
+    PeerPtr = SBN_Peer_GetIntfData(PeerRec);
+
     SBN_AppData.NetCnt    = 1;
+    SBN_AppData.NetIds[0] = NetRec->NetId;
     NetPtr->PeerCnt       = 1;
     NetPtr->Configured    = 1;
-    PeerPtr               = &NetPtr->Peers[0];
-    PeerPtr->ProcessorID  = ProcessorID;
-    PeerPtr->SpacecraftID = SpacecraftID;
+    NetPtr->PeerIds[0]    = PeerRec->PeerId;
+
+    PeerPtr->ProcessorID  = SBN_UT_PEER_PROCESSOR_ID;
+    PeerPtr->SpacecraftID = SBN_UT_SPACECRAFT_ID;
     PeerPtr->Net          = NetPtr;
     NetPtr->IfOps         = &IfOps;
 
     UT_SetHookFunction(UT_KEY(OS_SymbolLookup), SymLookHook, NULL);
-
-    UT_SetDataBuffer(UT_KEY(CFE_TBL_GetAddress), &NominalTblPtr, sizeof(NominalTblPtr), false);
-    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_GetAddress), 1, CFE_TBL_INFO_UPDATED);
+    UT_SetHandlerFunction(UT_KEY(OS_CondVarWait), UT_CondVarWait_Worker_Handler, NULL);
 
     UT_SetDefaultReturnValue(UT_KEY(CFE_PSP_GetProcessorId), ProcessorID);
-
     UT_SetDefaultReturnValue(UT_KEY(CFE_PSP_GetSpacecraftId), SpacecraftID);
+
+    UT_SetHandlerFunction(UT_KEY(SBN_Module_GetProtocolIf), SBN_UT_Handler_Module_GetProtocolIf, &IfOps);
+    UT_SetHandlerFunction(UT_KEY(SBN_Module_GetFilterIf), SBN_UT_Handler_Module_GetFilterIf, &FilterInterface);
+
+    UT_SetDefaultReturnValue(UT_KEY(SBN_LocatePeerRecordInNet), (UT_IntReturn_t)PeerRec);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_LocateNetRecordByExtIdx), (UT_IntReturn_t)NetRec);
+
+    memset(UT_SBN_MODULE_BINDINGS, 0, sizeof(UT_SBN_MODULE_BINDINGS));
+
 } /* end START_fn() */
