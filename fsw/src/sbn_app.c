@@ -588,6 +588,7 @@ static void SBN_InitPeersFromConfig(const SBN_ConfTbl_t *ConfTbl)
     const SBN_ProtocolModInfo_t  *ProtoEntry;
     const SBN_FilterModInfo_t    *FilterEntry;
     const SBN_FilterInterface_t **FilterList;
+    SBN_ModuleIdx_t              *FilterCnt;
     char                          FilterNameTemp[CFE_MISSION_MAX_API_LEN];
     SBN_PeerRecord_t             *PeerRec;
     SBN_NetRecord_t              *NetRec;
@@ -608,6 +609,7 @@ static void SBN_InitPeersFromConfig(const SBN_ConfTbl_t *ConfTbl)
     {
         PeerConf   = &ConfTbl->Peers[PeerIdx];
         FilterList = NULL;
+        FilterCnt  = NULL;
         PeerRec    = NULL;
         NetRec     = NULL;
         Peer       = NULL;
@@ -665,6 +667,7 @@ static void SBN_InitPeersFromConfig(const SBN_ConfTbl_t *ConfTbl)
                 ProtoEntry->Intf->LoadNet(Net, LocalBuf.Address);
 
                 FilterList = Net->Filters;
+                FilterCnt  = &Net->FilterCnt;
 
                 /* If this RecvFromNet is provided then inbound traffic is scheduled at the net level */
                 NetRec->Sched.InboundSchedulingEnabled = (ProtoEntry->Intf->RecvFromNet != NULL);
@@ -697,6 +700,7 @@ static void SBN_InitPeersFromConfig(const SBN_ConfTbl_t *ConfTbl)
                 ProtoEntry->Intf->LoadPeer(Peer, LocalBuf.Address);
 
                 FilterList = Peer->Filters;
+                FilterCnt  = &Peer->FilterCnt;
 
                 /* If this RecvFromPeer is provided then inbound traffic is scheduled at the peer level */
                 PeerRec->Sched.InboundSchedulingEnabled = (ProtoEntry->Intf->RecvFromPeer != NULL);
@@ -728,6 +732,7 @@ static void SBN_InitPeersFromConfig(const SBN_ConfTbl_t *ConfTbl)
                     {
                         *FilterList = FilterEntry->Intf;
                         ++FilterList;
+                        ++(*FilterCnt);
                     }
                 }
             }
@@ -860,6 +865,7 @@ static SBN_Status_t SBN_DoUnloadNet(SBN_NetRecord_t *NetRec, void *Arg)
     Net = SBN_Net_GetIntfData(NetRec);
 
     Net->Configured = false;
+    Net->FilterCnt  = 0;
 
     for (PeerIdx = 0; PeerIdx < Net->PeerCnt; PeerIdx++)
     {
