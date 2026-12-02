@@ -30,21 +30,13 @@ include_directories(${PROJECT_SOURCE_DIR}/fsw/src)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/inc)
 
 
-#set(UT_SRC_FILES)
-#foreach(SRCFILE ${APP_SRC_FILES})
-#    file(RELATIVE_PATH SRCPATH ${CMAKE_CURRENT_SOURCE_DIR} ${SBN_APP_SOURCE_DIR}/${SRCFILE})
-#    list(APPEND UT_SRC_FILES ${SRCPATH})
-#endforeach()
-#
-## Compile the source unit under test as a OBJECT
-#add_library(ut_sbn_object OBJECT ${UT_SRC_FILES})
-#
-#target_compile_options(ut_sbn_object PRIVATE ${UT_COVERAGE_COMPILE_FLAGS})
-#target_link_libraries(ut_sbn_object ut_core_api_stubs)
-
 # Compile the source unit under test as a OBJECT
 add_library(ut_sbn_common STATIC coveragetest/sbn_coveragetest_common.c)
 target_link_libraries(ut_sbn_common ut_assert ut_core_api_stubs)
+
+if (CFE_EDS_ENABLED)
+    target_link_libraries(ut_sbn_common ut_missionlib_stubs ut_edslib_stubs)
+endif (CFE_EDS_ENABLED)
 
 # Generate a dedicated "testrunner" executable that executes the tests for each FSW code unit
 # Although sbn has only one source file, this is done in a loop such that

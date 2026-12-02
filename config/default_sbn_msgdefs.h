@@ -112,4 +112,27 @@ typedef struct SBN_AppMsg_MetaData
     SBN_SpacecraftID_t SpacecraftID;
 } SBN_AppMsg_MetaData_t;
 
+typedef struct SBN_AppMsg_Version_Payload
+{
+    uint8 Ver;
+} SBN_AppMsg_Version_Payload_t;
+
+typedef struct SBN_AppMsg_PeerSub_Entry /* checksum=bcf70b5b348f7d79 */
+{
+    CFE_SB_MsgId_t MsgID; /* 32  bits/4   bytes */
+    CFE_SB_Qos_t   QoS;   /* 16  bits/2   bytes */
+} SBN_AppMsg_PeerSub_Entry_t;
+
+typedef struct SBN_AppMsg_PeerSub_Info
+{
+    char         VersionHash[SBN_MISSION_IDENT_LEN];
+    SBN_SubCnt_t SubCnt;
+} SBN_AppMsg_PeerSub_Info_t;
+
+typedef struct SBN_AppMsg_PeerSub_Payload
+{
+    SBN_AppMsg_PeerSub_Info_t  Info;
+    SBN_AppMsg_PeerSub_Entry_t SubList[SBN_MISSION_MAX_SUBS_PER_PEER];
+} SBN_AppMsg_PeerSub_Payload_t;
+
 #endif

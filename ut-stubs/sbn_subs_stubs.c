@@ -93,12 +93,13 @@ SBN_Status_t SBN_Subs_PollCycle(void)
  * Generated stub function for SBN_Subs_ProcessMsgFromPeer()
  * ----------------------------------------------------
  */
-SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
+SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, bool IsSubscribe)
 {
     UT_GenStub_SetupReturnBuffer(SBN_Subs_ProcessMsgFromPeer, SBN_Status_t);
 
     UT_GenStub_AddParam(SBN_Subs_ProcessMsgFromPeer, SBN_PeerRecord_t *, PeerRec);
     UT_GenStub_AddParam(SBN_Subs_ProcessMsgFromPeer, SBN_BufferDesc_t *, BufD);
+    UT_GenStub_AddParam(SBN_Subs_ProcessMsgFromPeer, bool, IsSubscribe);
 
     UT_GenStub_Execute(SBN_Subs_ProcessMsgFromPeer, Basic, NULL);
 

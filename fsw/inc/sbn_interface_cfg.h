@@ -71,4 +71,10 @@
 #define SBN_MISSION_ADDR_SZ         SBN_MISSION_CFGVAL(ADDR_SZ)
 #define DEFAULT_SBN_MISSION_ADDR_SZ 48
 
+/** @brief The size of the ident field in subscription messages
+ * Id is always the same len, plus \0
+ */
+#define SBN_MISSION_IDENT_LEN         SBN_MISSION_CFGVAL(IDENT_LEN)
+#define DEFAULT_SBN_MISSION_IDENT_LEN 48
+
 #endif

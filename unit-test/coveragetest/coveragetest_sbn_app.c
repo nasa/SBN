@@ -22,13 +22,13 @@
 #include "cfe_psp_endian.h"
 #include "cfe_sb_eventids.h"
 #include "cfe_evs_msg.h"
-#include "sbn_pack.h"
 #include "sbn_error.h"
 #include "sbn_dispatch.h"
 #include "sbn_module.h"
 #include "sbn_worker.h"
+#include "sbn_encode.h"
+#include "sbn_outbound.h"
 
-// jphfix static const CFE_SB_MsgId_t SBN_UT_MsgID = CFE_SB_MSGID_WRAP_VALUE(0x1818);
 static SBN_ConfTbl_t SBN_UT_TestConfTbl;
 
 static const SBN_ConfTbl_t SBN_UT_VALID_CONF =
@@ -185,13 +185,6 @@ void Test_SBN_LoadConf_GetAddrErr(void)
     EVENT_CNT(1);
 } /* end LoadConf_GetAddrErr() */
 
-#ifdef jphfix
-static SBN_Status_t ProtoInitErr_InitModule(int ProtocolVersion, SBN_EventID_t BaseEID, SBN_ProtocolOutlet_t *Outlet)
-{
-    return SBN_ERROR;
-} /* end ProtoInitErr_InitModule */
-#endif
-
 static void CFE_SB_CreatePipe_Hook(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
     CFE_SB_PipeId_t *PipeIdPtr = UT_Hook_GetArgValueByName(Context, "PipeIdPtr", CFE_SB_PipeId_t *);
@@ -204,134 +197,6 @@ static void CFE_SB_CreatePipe_Hook(void *UserObj, UT_EntryKey_t FuncKey, const U
         *PipeIdPtr = CFE_SB_PIPEID_C(CFE_ResourceId_FromInteger(UT_GetStubCount(FuncKey)));
     }
 }
-
-#ifdef jphfix
-void Test_SBN_LoadConf_ProtoInitErr(void)
-{
-    /* Configuration Setup Rationale:
-     * - ProtocolCnt: 1 - Need one protocol module to test InitModule failure
-     * - FilterCnt: 0 - Skip filter processing, focus only on protocol initialization
-     * - PeerCnt: 0 - No peers needed for this module initialization test
-     * Expected Error: "error in protocol init" when protocol InitModule returns error */
-    memset(&SBN_UT_TestConfTbl, 0, sizeof(SBN_UT_TestConfTbl));
-
-    UT_SBN_AddProtoConfEntry(&SBN_UT_TestConfTbl, 0, "UDP");
-
-    START();
-
-    UT_CheckEvent_Setup(SBN_TBL_EID, "error in protocol init");
-
-    UT_SBN_SetupModuleBinding("UDP", IfOpsPtr);
-
-    IfOpsPtr->InitModule = ProtoInitErr_InitModule;
-
-    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_GetAddress), 1, CFE_TBL_INFO_UPDATED);
-    void *TblPtr = &SBN_UT_TestConfTbl;
-    UT_SetDataBuffer(UT_KEY(CFE_TBL_GetAddress), &TblPtr, sizeof(TblPtr), false);
-
-    SBN_AppMain();
-
-    IfOpsPtr->InitModule = ProtoInitModule_Nominal;
-
-    EVENT_CNT(1);
-} /* end LoadConf_ProtoInitErr() */
-
-static SBN_Status_t FilterInitErr_InitModule(int FilterVersion, SBN_EventID_t BaseEID)
-{
-    return SBN_ERROR;
-} /* end FilterInitErr_InitModule */
-
-void Test_SBN_LoadConf_FilterInitErr(void)
-{
-    /* Configuration Setup Rationale:
-     * - ProtocolCnt: 0 - Skip protocol processing, focus only on filter initialization
-     * - FilterCnt: 1 - Need one filter module to test InitModule failure
-     * - PeerCnt: 0 - No peers needed for this module initialization test
-     * Expected Error: "error in filter init" when filter InitModule returns error */
-    memset(&SBN_UT_TestConfTbl, 0, sizeof(SBN_UT_TestConfTbl));
-    UT_SBN_AddFilterConfEntry(&SBN_UT_TestConfTbl, 0, "Endian");
-
-    START();
-
-    UT_CheckEvent_Setup(SBN_TBL_EID, "error in filter init");
-
-    UT_SBN_SetupModuleBinding("Endian", FilterInterfacePtr);
-
-    FilterInterfacePtr->InitModule = FilterInitErr_InitModule;
-
-    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_GetAddress), 1, CFE_TBL_INFO_UPDATED);
-    void *TblPtr = &SBN_UT_TestConfTbl;
-    UT_SetDataBuffer(UT_KEY(CFE_TBL_GetAddress), &TblPtr, sizeof(TblPtr), false);
-
-    SBN_AppMain();
-
-    FilterInterfacePtr->InitModule = FilterInitModule_Nominal;
-
-    EVENT_CNT(1);
-} /* end LoadConf_FilterInitErr() */
-
-void Test_SBN_LoadConf_ProtoNameErr(void)
-{
-    /* Configuration Setup Rationale:
-     * - ProtocolCnt: 1 - Need one valid protocol module ("UDP")
-     * - FilterCnt: 0 - Skip filter processing, focus on peer protocol validation
-     * - PeerCnt: 1 - Need one peer that references an invalid protocol name
-     * Expected Error: "invalid module name XDP" when peer references non-existent protocol */
-    memset(&SBN_UT_TestConfTbl, 0, sizeof(SBN_UT_TestConfTbl));
-
-    UT_SBN_AddProtoConfEntry(&SBN_UT_TestConfTbl, 0, "UDP");
-    UT_SBN_AddPeerConfEntry(&SBN_UT_TestConfTbl, 0, 0, "XDP", NULL);
-
-    START();
-
-    UT_CheckEvent_Setup(SBN_TBL_EID, "protocol XDP is not available");
-
-    UT_SBN_SetupModuleBinding("UDP", IfOpsPtr);
-
-    char o = NominalTblPtr->Peers[0].ProtocolName[0];
-
-    NominalTblPtr->Peers[0].ProtocolName[0] = 'X'; /* temporary make it "XDP" */
-
-    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_GetAddress), 1, CFE_TBL_INFO_UPDATED);
-    void *TblPtr = &SBN_UT_TestConfTbl;
-    UT_SetDataBuffer(UT_KEY(CFE_TBL_GetAddress), &TblPtr, sizeof(TblPtr), false);
-
-    SBN_AppMain();
-
-    NominalTblPtr->Peers[0].ProtocolName[0] = o;
-
-    EVENT_CNT(1);
-} /* end LoadConf_ProtoNameErr() */
-
-void Test_SBN_LoadConf_FiltNameErr(void)
-{
-    /* Configuration Setup Rationale:
-     * - ProtocolCnt: 1 - Need at least one valid protocol module for peer reference
-     * - FilterCnt: 1 - Need one valid filter module ("CCSDS_Endian")
-     * - PeerCnt: 1 - Need one peer that references an invalid filter name
-     * Expected Error: "Invalid filter name" when peer references non-existent filter */
-    memset(&SBN_UT_TestConfTbl, 0, sizeof(SBN_UT_TestConfTbl));
-
-    UT_SBN_AddProtoConfEntry(&SBN_UT_TestConfTbl, 0, "UDP");
-    UT_SBN_AddFilterConfEntry(&SBN_UT_TestConfTbl, 0, "Endian");
-    UT_SBN_AddPeerConfEntry(&SBN_UT_TestConfTbl, 0, 0, "UDP", "INVALID");
-
-    START();
-
-    UT_CheckEvent_Setup(SBN_TBL_EID, "cannot map filter INVALID");
-
-    UT_SBN_SetupModuleBinding("UDP", IfOpsPtr);
-    UT_SBN_SetupModuleBinding("Endian", FilterInterfacePtr);
-
-    UT_SetDeferredRetcode(UT_KEY(CFE_TBL_GetAddress), 1, CFE_TBL_INFO_UPDATED);
-    void *TblPtr = &SBN_UT_TestConfTbl;
-    UT_SetDataBuffer(UT_KEY(CFE_TBL_GetAddress), &TblPtr, sizeof(TblPtr), false);
-
-    SBN_AppMain();
-
-    EVENT_CNT(1);
-} /* end LoadConf_FiltNameErr() */
-#endif
 
 void Test_SBN_LoadConf_ReleaseAddrErr(void)
 {
@@ -940,20 +805,6 @@ void Test_SBN_AppMain_RunLoop(void)
     SBN_AppMain();
 }
 
-void Test_SBN_AppMain_CleanupErr(void)
-{
-#ifdef jphfix
-    START();
-
-    UT_CheckEvent_Setup(SBN_INIT_EID, "ERROR: could not clean up SBN");
-    // EVSSendErr(SBN_INIT_EID, "failed to delete subscription pipe (Status=%d)", (int)Status);
-
-    SBN_AppMain();
-
-    EVENT_CNT(1);
-#endif
-}
-
 void Test_SBN_FindActiveProtocol(void)
 {
     /* Test Case For:
@@ -1081,7 +932,7 @@ void Test_SBN_GetPeer(void)
     UtAssert_NOT_NULL(SBN_GetPeer(Net, ProcessorID, SpacecraftID));
 }
 
-void Test_SBN_PackMsg(void)
+void Test_SBN_PackMsg_BufD(void)
 {
     START();
 
@@ -1089,37 +940,88 @@ void Test_SBN_PackMsg(void)
      * void SBN_PackMsg(void *SBNBuf, SBN_MsgSz_t MsgSz, SBN_MsgType_t MsgType, SBN_ProcessorID_t ProcessorID,
      * SBN_SpacecraftID_t SpacecraftID, void *Msg);
      */
-    void              *SBNBuf       = NULL;
     SBN_MsgSz_t        MsgSz        = 0;
     SBN_MsgType_t      MsgType      = SBN_NO_MSG;
     SBN_ProcessorID_t  ProcessorID  = SBN_UT_PEER_PROCESSOR_ID;
     SBN_SpacecraftID_t SpacecraftID = SBN_UT_SPACECRAFT_ID;
-    void              *Msg          = NULL;
-    uint8              MsgBuf[16];
+    SBN_BufferDesc_t   BufD;
+    uint8              MsgBuf[SBN_PACKED_HDR_SZ + 16];
 
     memset(MsgBuf, 0x55, sizeof(MsgBuf));
+    memset(&BufD, 0, sizeof(BufD));
 
-    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Pack_Data, 0);
+    BufD.NetBuf.BasePtr = MsgBuf;
+    BufD.NetBuf.MaxSz   = sizeof(MsgBuf);
 
-    Msg   = MsgBuf;
+    /* Pack Failure */
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackAppMsgMetaData), 0);
+    UtAssert_VOIDCALL(SBN_PackMsg(NULL, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 1);
+
     MsgSz = 0;
-    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Pack_Data, 0);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_VOIDCALL(SBN_PackMsg(NULL, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 2);
 
-    Msg   = NULL;
-    MsgSz = sizeof(MsgBuf);
-    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Pack_Data, 0);
+    /* Too Big */
+    MsgSz = sizeof(MsgBuf) + 1;
+    UtAssert_VOIDCALL(SBN_PackMsg(NULL, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 2);
+
+    UtAssert_VOIDCALL(SBN_PackMsg(NULL, MsgSz, MsgType, ProcessorID, SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 2);
 
     /* Finally the valid config */
-    Msg   = MsgBuf;
-    MsgSz = sizeof(MsgBuf);
-    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Pack_Data, 1);
+    MsgSz = sizeof(MsgBuf) - SBN_PACKED_HDR_SZ;
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_VOIDCALL(SBN_PackMsg(MsgBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 3);
 }
 
-void Test_SBN_UnpackMsg(void)
+void Test_SBN_PackMsg_Compat(void)
+{
+    START();
+
+    /* Test Case for:
+     * void SBN_PackMsg(void *SBNBuf, SBN_MsgSz_t MsgSz, SBN_MsgType_t MsgType, SBN_ProcessorID_t ProcessorID,
+     * SBN_SpacecraftID_t SpacecraftID, void *Msg);
+     */
+    SBN_MsgSz_t        MsgSz        = 0;
+    SBN_MsgType_t      MsgType      = SBN_NO_MSG;
+    SBN_ProcessorID_t  ProcessorID  = SBN_UT_PEER_PROCESSOR_ID;
+    SBN_SpacecraftID_t SpacecraftID = SBN_UT_SPACECRAFT_ID;
+    uint8              MsgBuf[SBN_PACKED_HDR_SZ + 16];
+    uint8              DescBuf[SBN_PACKED_HDR_SZ + 16];
+    void              *SBNBuf = MsgBuf;
+    SBN_BufferDesc_t   BufD;
+    memset(&BufD, 0, sizeof(BufD));
+
+    memset(MsgBuf, 0x55, sizeof(MsgBuf));
+    memset(DescBuf, 0x66, sizeof(DescBuf));
+
+    BufD.NetBuf.BasePtr = DescBuf;
+    BufD.NetBuf.MaxSz   = sizeof(DescBuf);
+
+    /* Pack Failure */
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackAppMsgMetaData), 0);
+    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 1);
+
+    MsgSz = 0;
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 2);
+
+    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 3);
+
+    /* the valid config */
+    MsgSz = sizeof(MsgBuf) - SBN_PACKED_HDR_SZ;
+    UtAssert_VOIDCALL(SBN_PackMsg(SBNBuf, MsgSz, MsgType, ProcessorID, SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_PackAppMsgMetaData, 4);
+}
+
+void Test_SBN_UnpackMsg_BufD(void)
 {
     START();
 
@@ -1127,34 +1029,114 @@ void Test_SBN_UnpackMsg(void)
      * bool SBN_UnpackMsg(void *SBNBuf, SBN_MsgSz_t *MsgSzPtr, SBN_MsgType_t *MsgTypePtr, SBN_ProcessorID_t
      * *ProcessorIDPtr, SBN_SpacecraftID_t *SpacecraftIDPtr, void *Msg);
      */
-    void              *SBNBuf = NULL;
-    uint32             MsgSzBuf;
-    SBN_MsgSz_t        MsgSz;
-    SBN_MsgType_t      MsgType;
-    SBN_ProcessorID_t  ProcessorID;
-    SBN_SpacecraftID_t SpacecraftID;
-    void              *Msg = NULL;
-    uint8              MsgBuf[16];
+    void                 *SBNBuf = NULL;
+    SBN_AppMsg_MetaData_t MetaBuf;
+    SBN_MsgSz_t           MsgSz;
+    SBN_MsgType_t         MsgType;
+    SBN_ProcessorID_t     ProcessorID;
+    SBN_SpacecraftID_t    SpacecraftID;
+    SBN_BufferDesc_t      BufD;
+    void                 *Msg = &BufD;
+    uint8                 MsgBuf[SBN_PACKED_HDR_SZ + 16];
 
     memset(MsgBuf, 0xAA, sizeof(MsgBuf));
+    memset(&MetaBuf, 0, sizeof(MetaBuf));
+    memset(&BufD, 0, sizeof(BufD));
+
+    BufD.NetBuf.BasePtr = MsgBuf;
+    BufD.NetBuf.MaxSz   = sizeof(MsgBuf);
+    BufD.NetBuf.TailPos = sizeof(MsgBuf);
+
+    /* Invalid buffer */
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), 0);
+    UtAssert_BOOL_FALSE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 1);
+
+    /* Unpack Failure */
+    UtAssert_BOOL_FALSE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, Msg));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 2);
 
     /* Nominal */
+    MetaBuf.MsgSz        = 10;
+    MetaBuf.MsgType      = SBN_APP_MSG;
+    MetaBuf.ProcessorID  = ProcessorID;
+    MetaBuf.SpacecraftID = SpacecraftID;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), &MetaBuf, sizeof(MetaBuf), false);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), SBN_PACKED_HDR_SZ);
     UtAssert_BOOL_TRUE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Unpack_Data, 0);
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 3);
+    UtAssert_UINT32_EQ(MetaBuf.MsgSz, MsgSz);
+    UtAssert_UINT32_EQ(MetaBuf.MsgType, MsgType);
+    UtAssert_UINT32_EQ(MetaBuf.ProcessorID, ProcessorID);
+    UtAssert_UINT32_EQ(MetaBuf.SpacecraftID, SpacecraftID);
 
     /* msg too large */
-    Msg      = MsgBuf;
-    MsgSzBuf = CFE_MISSION_SB_MAX_SB_MSG_SIZE + 1;
-    UT_SetDataBuffer(UT_KEY(SBN_Unpack_UInt32), &MsgSzBuf, sizeof(MsgSzBuf), false);
+    MetaBuf.MsgSz = sizeof(MsgBuf) + 1;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), &MetaBuf, sizeof(MetaBuf), false);
     UtAssert_BOOL_FALSE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Unpack_Data, 0);
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 4);
+}
 
-    /* Finally the valid config */
-    Msg      = MsgBuf;
-    MsgSzBuf = sizeof(MsgBuf);
-    UT_SetDataBuffer(UT_KEY(SBN_Unpack_UInt32), &MsgSzBuf, sizeof(MsgSzBuf), false);
-    UtAssert_BOOL_TRUE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, Msg));
-    UtAssert_STUB_COUNT(SBN_Unpack_Data, 1);
+void Test_SBN_UnpackMsg_Compat(void)
+{
+    START();
+
+    /* Test Case for:
+     * bool SBN_UnpackMsg(void *SBNBuf, SBN_MsgSz_t *MsgSzPtr, SBN_MsgType_t *MsgTypePtr, SBN_ProcessorID_t
+     * *ProcessorIDPtr, SBN_SpacecraftID_t *SpacecraftIDPtr, void *Msg);
+     */
+    SBN_AppMsg_MetaData_t MetaBuf;
+    SBN_MsgSz_t           MsgSz;
+    SBN_MsgType_t         MsgType;
+    SBN_ProcessorID_t     ProcessorID;
+    SBN_SpacecraftID_t    SpacecraftID;
+    uint8                 MsgBuf[SBN_PACKED_HDR_SZ + 16];
+    void                 *SBNBuf = MsgBuf;
+    uint8                 DescBuf[SBN_PACKED_HDR_SZ + 16];
+    SBN_BufferDesc_t      BufD;
+    memset(&BufD, 0, sizeof(BufD));
+
+    memset(MsgBuf, 0xAA, sizeof(MsgBuf));
+    memset(&MetaBuf, 0, sizeof(MetaBuf));
+    memset(DescBuf, 0x66, sizeof(DescBuf));
+
+    BufD.NetBuf.BasePtr = DescBuf;
+    BufD.NetBuf.MaxSz   = sizeof(DescBuf);
+
+    /* Unpack Failure */
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), 0);
+    UtAssert_BOOL_FALSE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 1);
+
+    /* Too Big */
+    MetaBuf.MsgSz        = SBN_MAX_PACKED_MSG_SZ + 1;
+    MetaBuf.MsgType      = SBN_APP_MSG;
+    MetaBuf.ProcessorID  = ProcessorID;
+    MetaBuf.SpacecraftID = SpacecraftID;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), &MetaBuf, sizeof(MetaBuf), false);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_BOOL_FALSE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 2);
+
+    /* Nominal */
+    MetaBuf.MsgSz        = 10;
+    MetaBuf.MsgType      = SBN_APP_MSG;
+    MetaBuf.ProcessorID  = ProcessorID;
+    MetaBuf.SpacecraftID = SpacecraftID;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), &MetaBuf, sizeof(MetaBuf), false);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_BOOL_TRUE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, &BufD));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 3);
+    UtAssert_UINT32_EQ(MetaBuf.MsgSz, MsgSz);
+    UtAssert_UINT32_EQ(MetaBuf.MsgType, MsgType);
+    UtAssert_UINT32_EQ(MetaBuf.ProcessorID, ProcessorID);
+    UtAssert_UINT32_EQ(MetaBuf.SpacecraftID, SpacecraftID);
+
+    /* Nominal w/o net buffer */
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), &MetaBuf, sizeof(MetaBuf), false);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_UnpackAppMsgMetaData), SBN_PACKED_HDR_SZ);
+    UtAssert_BOOL_TRUE(SBN_UnpackMsg(SBNBuf, &MsgSz, &MsgType, &ProcessorID, &SpacecraftID, NULL));
+    UtAssert_STUB_COUNT(SBN_Codec_UnpackAppMsgMetaData, 4);
 }
 
 void Test_SBN_SendNetMsg(void)
@@ -1164,12 +1146,16 @@ void Test_SBN_SendNetMsg(void)
     /* Test Case for:
      * SBN_Status_t SBN_SendNetMsg(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg, SBN_PeerInterface_t *Peer);
      */
-    SBN_MsgType_t        MsgType = SBN_NO_MSG;
-    SBN_MsgSz_t          MsgSz   = 0;
-    void                *Msg     = NULL;
+    uint8                MsgChar = 'x';
     SBN_PeerInterface_t *Peer    = &SBN_AppData.PeerRecords[0].Intf;
 
-    UtAssert_INT32_EQ(SBN_SendNetMsg(MsgType, MsgSz, Msg, Peer), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_SendNetMsg(SBN_NO_MSG, 0, NULL, Peer), SBN_SUCCESS);
+
+    /* This API is for compatibility with protocols that might send alternate msgtypes not defined by SBN */
+    UtAssert_INT32_EQ(SBN_SendNetMsg(0xCC, 1, &MsgChar, Peer), SBN_SUCCESS);
+
+    UT_SetDeferredRetcode(UT_KEY(SBN_Outbound_SendToPeer), 1, SBN_ERROR);
+    UtAssert_INT32_EQ(SBN_SendNetMsg(SBN_NO_MSG, 0, NULL, Peer), SBN_ERROR);
 }
 
 void Test_SBN_WaitForWakeup(void)
@@ -1271,12 +1257,6 @@ void UtTest_Setup(void)
     ADD_TEST(SBN_LoadConfTbl_LoadErr);
     ADD_TEST(SBN_LoadConfTbl_NotifyErr);
     ADD_TEST(SBN_LoadConf_GetAddrErr);
-#ifdef jphfix
-    ADD_TEST(SBN_LoadConf_ProtoInitErr);
-    ADD_TEST(SBN_LoadConf_FilterInitErr);
-    ADD_TEST(SBN_LoadConf_ProtoNameErr);
-    ADD_TEST(SBN_LoadConf_FiltNameErr);
-#endif
     ADD_TEST(SBN_LoadConf_ReleaseAddrErr);
     ADD_TEST(SBN_FindActiveProtocol);
     ADD_TEST(SBN_FindActiveFilter);
@@ -1300,15 +1280,16 @@ void UtTest_Setup(void)
     ADD_TEST(SBN_InitBigEndian);
     ADD_TEST(SBN_InitLittleEndian);
     ADD_TEST(SBN_AppMain_RunLoop);
-    ADD_TEST(SBN_AppMain_CleanupErr);
     ADD_TEST(SBN_GetPeerRecord);
     ADD_TEST(SBN_ReloadConfTbl);
     ADD_TEST(SBN_InitializePeerCounters);
     ADD_TEST(SBN_InitializeCounters);
     ADD_TEST(SBN_ValidateConfTbl);
     ADD_TEST(SBN_GetPeer);
-    ADD_TEST(SBN_PackMsg);
-    ADD_TEST(SBN_UnpackMsg);
+    ADD_TEST(SBN_PackMsg_BufD);
+    ADD_TEST(SBN_PackMsg_Compat);
+    ADD_TEST(SBN_UnpackMsg_BufD);
+    ADD_TEST(SBN_UnpackMsg_Compat);
     ADD_TEST(SBN_SendNetMsg);
     ADD_TEST(SBN_WaitForWakeup);
     ADD_TEST(SBN_Cleanup_NetErr);

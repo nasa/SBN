@@ -60,9 +60,6 @@ typedef enum
  */
 #define SBN_IDENT "$Id$"
 
-/** @brief Id is always the same len, plus \0 */
-#define SBN_IDENT_LEN 48
-
 #define SBN_PROTO_VER 11
 
 /* used in local and peer subscription tables */

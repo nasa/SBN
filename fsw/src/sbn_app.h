@@ -114,6 +114,14 @@ typedef struct
     CFE_ResourceId_t LastPeerId;
     CFE_ResourceId_t LastNetId;
 
+    /*
+     * This flag applies only to EDS builds, and indicates if the
+     * encoding layer should NOT pass through messages which lack a defined
+     * payload definition.  It is implemented as a "block" so the default is
+     * to pass them verbatim, which is backward compatible
+     */
+    bool BlockPassthrough;
+
 } SBN_AppData_t;
 
 /**

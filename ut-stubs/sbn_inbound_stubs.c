@@ -89,12 +89,13 @@ void SBN_Inbound_PollCycle(void)
  * Generated stub function for SBN_Inbound_ProcessMsg()
  * ----------------------------------------------------
  */
-SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
+SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec, SBN_MsgType_t MsgType)
 {
     UT_GenStub_SetupReturnBuffer(SBN_Inbound_ProcessMsg, SBN_Status_t);
 
     UT_GenStub_AddParam(SBN_Inbound_ProcessMsg, SBN_BufferDesc_t *, BufD);
     UT_GenStub_AddParam(SBN_Inbound_ProcessMsg, SBN_PeerRecord_t *, PeerRec);
+    UT_GenStub_AddParam(SBN_Inbound_ProcessMsg, SBN_MsgType_t, MsgType);
 
     UT_GenStub_Execute(SBN_Inbound_ProcessMsg, Basic, NULL);
 

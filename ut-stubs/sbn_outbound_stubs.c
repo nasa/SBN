@@ -74,12 +74,13 @@ void SBN_Outbound_PollCycle(void)
  * Generated stub function for SBN_Outbound_SendToPeer()
  * ----------------------------------------------------
  */
-SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Peer)
+SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType)
 {
     UT_GenStub_SetupReturnBuffer(SBN_Outbound_SendToPeer, SBN_Status_t);
 
     UT_GenStub_AddParam(SBN_Outbound_SendToPeer, SBN_BufferDesc_t *, BufD);
     UT_GenStub_AddParam(SBN_Outbound_SendToPeer, SBN_PeerInterface_t *, Peer);
+    UT_GenStub_AddParam(SBN_Outbound_SendToPeer, SBN_MsgType_t, MsgType);
 
     UT_GenStub_Execute(SBN_Outbound_SendToPeer, Basic, NULL);
 

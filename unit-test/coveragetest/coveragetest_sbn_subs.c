@@ -18,10 +18,10 @@
 
 #include "sbn_coveragetest_common.h"
 #include "cfe_msgids.h"
-#include "sbn_pack.h"
 #include "sbn_error.h"
 #include "sbn_outbound.h"
 #include "sbn_filter.h"
+#include "sbn_encode.h"
 
 CFE_SB_MsgId_t MsgID = { .Value = 0xDEAD };
 
@@ -60,26 +60,36 @@ void Test_SBN_SLS2P_SendNetMsgErr(void)
 {
     START();
 
-    uint8            Buf[SBN_PACKED_SUB_SZ];
+    uint8            PackBuf[SBN_PACKED_SUB_SZ];
     SBN_BufferDesc_t BufD;
+    uint32           StartVersion;
+
+    StartVersion                    = PeerRec->Priv.PeerSentSubVersion;
+    PeerRec->Priv.SubscriptionsSent = false;
 
     SBN_AppData.SubSet.SubCnt        = 1;
     SBN_AppData.SubSet.Subs[0].MsgID = MsgID;
 
     PeerPtr->Net = NetPtr;
 
-    IfOpsPtr->Send = Send_Err;
-
     memset(&BufD, 0, sizeof(BufD));
-    memset(Buf, 0, sizeof(Buf));
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    BufD.MaxDataSz = sizeof(Buf);
-    BufD.DataPtr   = Buf;
+    /* Error path 1 - Failure to pack message */
+    UT_SetDeferredRetcode(UT_KEY(SBN_Codec_PackPeerSubPayload), 1, 0);
+    UtAssert_INT32_EQ(SBN_Subs_SendLocalToPeer(PeerRec, &BufD), SBN_ERROR);
+    UtAssert_ZERO(BufD.NetBuf.TailPos);
 
+    /* Error path 2 - Failure to send message */
+    IfOpsPtr->Send = Send_Err;
     UT_SetDefaultReturnValue(UT_KEY(SBN_Outbound_SendToPeer), SBN_ERROR);
     UtAssert_INT32_EQ(SBN_Subs_SendLocalToPeer(PeerRec, &BufD), SBN_ERROR);
-
+    UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, StartVersion);
+    UtAssert_BOOL_FALSE(PeerRec->Priv.SubscriptionsSent);
+    UtAssert_NONZERO(BufD.NetBuf.TailPos);
     IfOpsPtr->Send = Send_Nominal;
+
 } /* end SLS2P_SendNetMsgErr() */
 
 void Test_SBN_CSP_PLS_MaxSubsErr(void)
@@ -334,119 +344,96 @@ void Test_SBN_PSFP_PFP_FiltErr(void)
 {
     START();
 
-    PeerPtr->FilterCnt = 2;
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    SBN_BufferDesc_t             BufD;
+    uint32                       StartVersion;
 
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
+    PeerPtr->FilterCnt = 2;
 
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UT_SetDeferredRetcode(UT_KEY(SBN_Filter_Remap), 1, -1);
+    SubsBuf.Info.SubCnt = 4;
+    strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    UT_SetDeferredRetcode(UT_KEY(SBN_Filter_Remap), 2, -1);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion);
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_SUCCESS);
+
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 3);
 } /* end PSFP_PFP_FiltErr() */
 
 void Test_SBN_PSFP_PFP_MaxSub(void)
 {
     START();
 
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    SBN_BufferDesc_t             BufD;
+    uint32                       StartVersion;
 
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
-
     memset(&BufD, 0, sizeof(BufD));
-    memset(&Buf, 0, sizeof(Buf));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1 + SBN_MISSION_MAX_SUBS_PER_PEER);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    SubsBuf.Info.SubCnt = SBN_MISSION_MAX_SUBS_PER_PEER + 1;
+    strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_SUCCESS);
 
     UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + SBN_MISSION_MAX_SUBS_PER_PEER);
 } /* end PSFP_PFP_AlreadySub() */
 
-void Test_SBN_PSFP_PFP_AlreadySub(void)
+void Test_SBN_PSFP_PFP_UnpackErr(void)
 {
     START();
 
-    PeerPtr->SubSet.SubCnt        = 1;
-    PeerPtr->SubSet.Subs[0].MsgID = MsgID;
-
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
+    uint8            PackBuf[SBN_PACKED_SUB_SZ];
     SBN_BufferDesc_t BufD;
     uint32           StartVersion;
 
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
-
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    UT_SetDeferredRetcode(UT_KEY(SBN_Codec_UnpackPeerSubPayload), 1, 0);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 1);
-} /* end PSFP_PFP_AlreadySub() */
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_ERROR);
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion);
+
+} /* end Test_SBN_PSFP_PFP_UnpackErr() */
 
 void Test_SBN_PSFP_IdentErr(void)
 {
     START();
 
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    SBN_BufferDesc_t             BufD;
+
     UT_CheckEvent_Setup(SBN_PROTO_EID, "version number mismatch with peer CpuID ");
 
-    uint8 Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    char  tmpident[SBN_IDENT_LEN];
-    memset(tmpident, 0, sizeof(tmpident));
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)tmpident, sizeof(tmpident));
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_ERROR);
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
+
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_ERROR);
 
     UtAssert_INT32_EQ(PeerPtr->SubSet.SubCnt, 0);
 
@@ -457,117 +444,80 @@ void Test_SBN_PSFP_Nominal(void)
 {
     START();
 
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    SBN_BufferDesc_t             BufD;
+    uint32                       StartVersion;
 
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    SubsBuf.Info.SubCnt = 4;
+    strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 1);
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_SUCCESS);
+
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 4);
 } /* end PSFP_Nominal() */
 
 void Test_SBN_PUSFP_PUFP_FiltErr(void)
 {
     START();
 
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    SBN_BufferDesc_t             BufD;
+    uint32                       StartVersion;
+
     PeerPtr->SubSet.SubCnt        = 1;
     PeerPtr->SubSet.Subs[0].MsgID = MsgID;
     PeerPtr->FilterCnt            = 2;
 
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
-
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
+
+    SubsBuf.Info.SubCnt = 4;
+    strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
     UT_SetDeferredRetcode(UT_KEY(SBN_Filter_Remap), 1, -1);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, false), SBN_SUCCESS);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion);
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 3);
 } /* end PUSFP_PUFP_FiltErr() */
-
-void Test_SBN_PUSFP_PUFP_NotSub(void)
-{
-    START();
-
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
-
-    StartVersion = PeerRec->Priv.SubQ.CurrVersion;
-    memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
-
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
-
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
-
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 1);
-} /* end PUSFP_PUFP_NotSub() */
 
 void Test_SBN_PUSFP_IdentWarn(void)
 {
     START();
+
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_BufferDesc_t             BufD;
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
 
     UT_CheckEvent_Setup(SBN_PROTO_EID, "version number mismatch with peer CpuID ");
 
     PeerPtr->SubSet.SubCnt        = 1;
     PeerPtr->SubSet.Subs[0].MsgID = MsgID;
 
-    uint8 Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    char  tmpident[SBN_IDENT_LEN];
-    memset(tmpident, 0, sizeof(tmpident));
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)tmpident, sizeof(tmpident));
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_ERROR);
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
+
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, false), SBN_ERROR);
 
     EVENT_CNT(1);
 } /* end PUSFP_IdentWarn() */
@@ -576,30 +526,28 @@ void Test_SBN_PUSFP_Nominal(void)
 {
     START();
 
+    uint8                        PackBuf[SBN_PACKED_SUB_SZ];
+    SBN_BufferDesc_t             BufD;
+    SBN_AppMsg_PeerSub_Payload_t SubsBuf;
+    uint32                       StartVersion;
+
     PeerPtr->SubSet.SubCnt        = 1;
     PeerPtr->SubSet.Subs[0].MsgID = MsgID;
 
-    uint8            Buf[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
-    SBN_PackState_t  Pack;
-    SBN_BufferDesc_t BufD;
-    uint32           StartVersion;
-
     StartVersion = PeerRec->Priv.SubQ.CurrVersion;
     memset(&BufD, 0, sizeof(BufD));
-    SBN_Pack_Init(&Pack, &Buf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, false);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
-    SBN_Pack_MsgID(&Pack, MsgID);
-    CFE_SB_Qos_t QoS = { 0 };
-    SBN_Pack_Data(&Pack, (void *)&QoS, sizeof(QoS));
+    memset(&SubsBuf, 0, sizeof(SubsBuf));
 
-    BufD.MaxDataSz    = sizeof(Buf);
-    BufD.DataPtr      = Buf;
-    BufD.ActualDataSz = SBN_Pack_GetPosition(&Pack);
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD), SBN_SUCCESS);
+    SubsBuf.Info.SubCnt = 4;
+    strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 1);
+    UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, false), SBN_SUCCESS);
+
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 4);
 } /* end PUSFP_Nominal() */
 
 void Test_SBN_UDPLS_NoPipe(void)
@@ -711,43 +659,73 @@ void Test_SBN_Subs_UpdateConnectedPeerRemoteSubs(void)
      */
     SBN_PeerRecord_t *PeerRec = &SBN_AppData.PeerRecords[0];
     SBN_BufferDesc_t  BufD;
+    uint8             PackBuf[SBN_PACKED_SUB_SZ];
 
     memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PackBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PackBuf);
+
+    PeerRec->Priv.SubscriptionsSent = true;
 
     /* Nominal, does nothing */
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
 
     /* Add sub to sync */
+    BufD.NetBuf.TailPos = 0;
     SBN_AppData.SubQ.Entries[SBN_AppData.SubQ.CurrVersion] =
         (SBN_SubChange_t) { .IsSubscribe = true, .MsgId = CFE_SB_MSGID_WRAP_VALUE(0x5678) };
     ++SBN_AppData.SubQ.CurrVersion;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 1);
 
     /* Remove sub to sync */
+    BufD.NetBuf.TailPos = 0;
     SBN_AppData.SubQ.Entries[SBN_AppData.SubQ.CurrVersion] =
         (SBN_SubChange_t) { .IsSubscribe = false, .MsgId = CFE_SB_MSGID_WRAP_VALUE(0x5678) };
     ++SBN_AppData.SubQ.CurrVersion;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 2);
 
     /* Make things out of sync */
-    SBN_AppData.SubQ.CurrVersion += SBN_PLATFORM_SUBSCRIPTION_UPDATE_QUEUE_DEPTH * 2;
+    BufD.NetBuf.TailPos              = 0;
+    PeerRec->Priv.SubscriptionsSent  = false;
+    SBN_AppData.SubQ.CurrVersion    += SBN_PLATFORM_SUBSCRIPTION_UPDATE_QUEUE_DEPTH * 2;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 3);
 
-    /* Make it fail to send to the remote */
+    /* Make things out of sync */
+    BufD.NetBuf.TailPos              = 0;
+    PeerRec->Priv.SubscriptionsSent  = true;
+    SBN_AppData.SubQ.CurrVersion    += SBN_PLATFORM_SUBSCRIPTION_UPDATE_QUEUE_DEPTH * 2;
+    UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 4);
+
+    /* fail to encode the message */
     /* in this case the local version should NOT increment, it should try again */
     UT_ResetState(UT_KEY(SBN_Outbound_SendToPeer));
-    UT_SetDeferredRetcode(UT_KEY(SBN_Outbound_SendToPeer), 1, -1);
+    UT_SetDeferredRetcode(UT_KEY(SBN_Codec_PackPeerSubPayload), 1, 0);
+    BufD.NetBuf.TailPos = 0;
     SBN_AppData.SubQ.Entries[SBN_AppData.SubQ.CurrVersion] =
         (SBN_SubChange_t) { .IsSubscribe = true, .MsgId = CFE_SB_MSGID_WRAP_VALUE(0x5678) };
     ++SBN_AppData.SubQ.CurrVersion;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion - 1);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 0);
+    UtAssert_ZERO(BufD.NetBuf.TailPos);
+
+    /* Make it fail to send to the remote */
+    /* in this case the local version should NOT increment, it should try again */
+    UT_SetDeferredRetcode(UT_KEY(SBN_Outbound_SendToPeer), 1, -1);
+    UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
+    UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion - 1);
     UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 1);
+    UtAssert_NONZERO(BufD.NetBuf.TailPos);
 
     /* Next cycle, this type SBN_Outbound_SendToPeer does not fail */
+    BufD.NetBuf.TailPos = 0;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
     UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 2);
@@ -921,24 +899,16 @@ void UtTest_Setup(void)
     ADD_TEST(SBN_CSP_AllSubs_Nominal);
     ADD_TEST(SBN_CSP_NoMsg);
     ADD_TEST(SBN_PSFP_PFP_FiltErr);
-    ADD_TEST(SBN_PSFP_PFP_AlreadySub);
+    ADD_TEST(SBN_PSFP_PFP_UnpackErr);
     ADD_TEST(SBN_PSFP_PFP_MaxSub);
     ADD_TEST(SBN_PSFP_IdentErr);
     ADD_TEST(SBN_PSFP_Nominal);
     ADD_TEST(SBN_PUSFP_PUFP_FiltErr);
-    ADD_TEST(SBN_PUSFP_PUFP_NotSub);
     ADD_TEST(SBN_PUSFP_IdentWarn);
     ADD_TEST(SBN_PUSFP_Nominal);
     ADD_TEST(SBN_UDPLS_NoPipe);
     ADD_TEST(SBN_UDPLS_Nominal);
     ADD_TEST(SBN_SendSubsRequests_Nominal);
-    // ADD_TEST(SBN_Subs_PollCycle);
-#ifdef jphfix
-    ADD_TEST(SBN_Subs_SendLocalToPeer);
-    ADD_TEST(SBN_ProcessSubsFromPeer);
-    ADD_TEST(SBN_ProcessUnsubsFromPeer);
-    ADD_TEST(SBN_Subs_UpdateDisconnectedPeerLocalSubs);
-#endif
     ADD_TEST(SBN_Subs_GetPrevChangeEntry);
     ADD_TEST(SBN_Subs_SetupLocalPipe);
     ADD_TEST(SBN_Subs_UpdateConnectedPeerRemoteSubs);

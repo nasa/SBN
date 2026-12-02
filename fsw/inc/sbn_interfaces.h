@@ -111,15 +111,108 @@ typedef struct SBN_PeerRecord SBN_PeerRecord_t;
  *
  * This simplifies calling between handling functions as this
  * information can all be passed in a single parameter.
+ *
+ * This buffer is intended to store raw data from the network,
+ * in the encoded form.
+ */
+typedef struct SBN_NetBufferDesc
+{
+    size_t TailPos;
+    size_t MaxSz;
+    uint8 *BasePtr;
+} SBN_NetBufferDesc_t;
+
+/**
+ * Gets the pointer to a specific buffer position
+ *
+ * @note this does not do error checking, it is the responsibility of the caller to ensure that the position is valid
+ *
+ * @param[in] NetBuf   The buffer object
+ * @param[in] Position The buffer position
+ * @returns Pointer to the given position
+ */
+static inline void *SBN_NetBuffer_GetPtr(SBN_NetBufferDesc_t *NetBuf, size_t Position)
+{
+    return (NetBuf->BasePtr + Position);
+}
+
+/**
+ * Gets the pointer to the buffer tail position
+ *
+ * @param[in] NetBuf   The buffer object
+ * @returns Pointer to the tail position
+ */
+static inline void *SBN_NetBuffer_GetTail(SBN_NetBufferDesc_t *NetBuf)
+{
+    return SBN_NetBuffer_GetPtr(NetBuf, NetBuf->TailPos);
+}
+
+/**
+ * Gets the amount of bytes remaining in the buffer
+ *
+ * @param[in] NetBuf   The buffer object
+ * @returns Number of bytes remaining
+ */
+static inline size_t SBN_NetBuffer_GetAvail(SBN_NetBufferDesc_t *NetBuf)
+{
+    return (NetBuf->MaxSz - NetBuf->TailPos);
+}
+
+/**
+ * Gets the current tail position of the buffer
+ *
+ * @param[in] NetBuf   The buffer object
+ * @returns Tail position in bytes
+ */
+static inline size_t SBN_NetBuffer_GetPosition(SBN_NetBufferDesc_t *NetBuf)
+{
+    return NetBuf->TailPos;
+}
+
+/**
+ * Advances the tail pointer by the given amount
+ *
+ * @note this does not do error checking, it is the responsibility of the caller to ensure that the advance amount is
+ * valid
+ *
+ * @param[in] NetBuf   The buffer object
+ * @param[in] Amount   The amount to advance the tail position
+ */
+static inline void SBN_NetBuffer_Advance(SBN_NetBufferDesc_t *NetBuf, size_t Amount)
+{
+    NetBuf->TailPos += Amount;
+}
+
+/**
+ * A union of the various types of protocol messages
+ *
+ * This creates a buffer capable of holding the decoded data associated
+ * with any SBN protocol message payload.
+ */
+typedef union SBN_ProtocolMsg_Payload
+{
+    SBN_AppMsg_Version_Payload_t Version;
+    SBN_AppMsg_PeerSub_Payload_t PeerSub;
+    CFE_MSG_Message_t            AppMsg;
+} SBN_ProtocolMsg_Payload_t;
+
+/**
+ * @brief Metadata object for SBN messages
+ *
+ * Summarizes the message details including the type and size,
+ * as well as allocation details such as the pointer and size
+ * of the storage buffer.
+ *
+ * This simplifies calling between handling functions as this
+ * information can all be passed in a single parameter.
+ *
+ * This buffer stores both raw data from the network as well
+ * as decoded data for runtime use.
  */
 typedef struct SBN_BufferDesc
 {
-    SBN_ProcessorID_t  ProcessorID;
-    SBN_SpacecraftID_t SpacecraftID;
-    SBN_MsgType_t      MsgType;
-    SBN_MsgSz_t        ActualDataSz;
-    SBN_MsgSz_t        MaxDataSz;
-    void              *DataPtr;
+    SBN_NetBufferDesc_t       NetBuf;   /**< The message data in encoded/network form */
+    SBN_ProtocolMsg_Payload_t ProtoMsg; /**< The intermediate message data in decoded/native form */
 } SBN_BufferDesc_t;
 
 /**
@@ -131,11 +224,12 @@ typedef struct SBN_BufferDesc
  * size, as the compiler will align objects.
  * SBN headers are MsgSz + MsgType + ProcessorID
  * SBN subscription messages are MsgID + QoS
+ *
+ * Note that the MsgType is an enum (int) internally but is packed as a uint8
  */
-#define SBN_PACKED_HDR_SZ \
-    (sizeof(SBN_MsgSz_t) + sizeof(SBN_MsgType_t) + sizeof(SBN_ProcessorID_t) + sizeof(SBN_SpacecraftID_t))
-#define SBN_PACKED_SUB_SZ                     \
-    (SBN_PACKED_HDR_SZ + sizeof(SBN_SubCnt_t) \
+#define SBN_PACKED_HDR_SZ (sizeof(SBN_MsgSz_t) + sizeof(uint8) + sizeof(SBN_ProcessorID_t) + sizeof(SBN_SpacecraftID_t))
+#define SBN_PACKED_SUB_SZ                                             \
+    (SBN_PACKED_HDR_SZ + SBN_MISSION_IDENT_LEN + sizeof(SBN_SubCnt_t) \
      + (sizeof(CFE_SB_MsgId_t) + sizeof(CFE_SB_Qos_t)) * SBN_MISSION_MAX_SUBS_PER_PEER)
 #define SBN_MAX_PACKED_MSG_SZ (SBN_PACKED_HDR_SZ + CFE_MISSION_SB_MAX_SB_MSG_SIZE)
 

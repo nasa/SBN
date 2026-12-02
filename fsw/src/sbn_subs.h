@@ -149,10 +149,11 @@ SBN_Status_t SBN_Subs_PollCycle(void);
  *
  * @param[inout] PeerRec     The local peer record.
  * @param[inout] BufD        The buffer containing the protocol message
+ * @param[in]    IsSubscribe True if this is a subscription, False if unsubscription
  *
  * @retval #SBN_SUCCESS on successfully handling all subscriptions from peer, otherwise SBN_ERROR
  */
-SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD);
+SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, bool IsSubscribe);
 
 /*---------------------------------------------------------------------------*/
 /**
