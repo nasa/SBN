@@ -236,9 +236,11 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
     int32  SentSz;
     uint8  Buf[BufSz];
 
-    SBN_UDP_Peer_t     *PeerData = (SBN_UDP_Peer_t *)Peer->ModulePvt;
-    SBN_NetInterface_t *Net      = Peer->Net;
-    SBN_UDP_Net_t      *NetData  = (SBN_UDP_Net_t *)Net->ModulePvt;
+    SBN_UDP_Peer_t     *PeerData   = (SBN_UDP_Peer_t *)Peer->ModulePvt;
+    SBN_NetInterface_t *Net        = Peer->Net;
+    SBN_UDP_Net_t      *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
+    uint32              StateFlags = OS_STREAM_STATE_WRITABLE;
+    int32               Timeout;
 
     UDP_ProtocolOutlet.PackMsg(Buf, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Payload);
 
@@ -247,6 +249,17 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
     {
         EVSSendErr(SBN_UDP_SOCK_EID, "socket addr init failed");
         return SBN_ERROR;
+    } /* end if */
+
+    /* NOTE: On sending, this is a shorter wait, as it should not block here for
+     * a substantial period or it will not service the SB pipe */
+    Timeout = (SBN_PLATFORM_WORKER_WAIT_TIME_MSEC + 9) / 10;
+
+    if (OS_SelectSingle(NetData->Socket, &StateFlags, Timeout) != OS_SUCCESS
+        || !(StateFlags & OS_STREAM_STATE_WRITABLE))
+    {
+        /* cannot send (we do not have a "FULL" code) */
+        return SBN_IF_EMPTY;
     } /* end if */
 
     SentSz = OS_SocketSendTo(NetData->Socket, Buf, BufSz, &PeerData->Addr);
@@ -283,16 +296,27 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
     /* task-based peer connections block on reads, otherwise use select */
 
     uint32 StateFlags = OS_STREAM_STATE_READABLE;
+    int32  Timeout;
 
-    /* polling uses select, otherwise drop through to block on read for task */
-    if (!(Net->TaskFlags & SBN_TASK_RECV)
-        && (OS_SelectSingle(NetData->Socket, &StateFlags, 0) != OS_SUCCESS || !(StateFlags & OS_STREAM_STATE_READABLE)))
+    if (Net->TaskFlags & SBN_TASK_RECV)
+    {
+        /* In task emulation mode, wait for a period of time but do not pend forever */
+        Timeout = SBN_PLATFORM_WORKER_WAIT_TIME_MSEC;
+    }
+    else
+    {
+        /* In polling mode, do not wait */
+        Timeout = OS_PEND;
+    }
+
+    if (OS_SelectSingle(NetData->Socket, &StateFlags, Timeout) != OS_SUCCESS
+        || !(StateFlags & OS_STREAM_STATE_READABLE))
     {
         /* nothing to receive */
         return SBN_IF_EMPTY;
     } /* end if */
 
-    int Received = OS_SocketRecvFrom(NetData->Socket, (char *)&RecvBuf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, NULL, OS_PEND);
+    int Received = OS_SocketRecvFrom(NetData->Socket, (char *)&RecvBuf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, NULL, OS_CHECK);
 
     if (Received < 0)
     {
