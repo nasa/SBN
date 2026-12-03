@@ -16,10 +16,10 @@
  * limitations under the License.
  ************************************************************************/
 
-#include "cfe.h"
-
 #ifndef SBN_TYPES_H
 #define SBN_TYPES_H
+
+#include "cfe.h"
 
 /**
  * Below are types that the user shouldn't have to change, but are useful
