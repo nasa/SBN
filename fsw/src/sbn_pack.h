@@ -16,6 +16,13 @@
  * limitations under the License.
  ************************************************************************/
 
+/************************************************************************/
+/*
+ * NOTE: This file is only relevant in the traditional/non-EDS configuration.
+ * When building with EDS, all packing/unpacking is done via EdsLib and
+ * this file is not included.
+ */
+/************************************************************************/
 #ifndef SBN_PACK_H
 #define SBN_PACK_H
 

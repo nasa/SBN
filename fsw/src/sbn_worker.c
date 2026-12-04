@@ -172,8 +172,8 @@ void SBN_Worker_DispatchAssignment(SBN_Worker_TaskCtxt_t *Ctxt, const SBN_Worker
 {
     memset(&Ctxt->BufferDesc, 0, sizeof(Ctxt->BufferDesc));
 
-    Ctxt->BufferDesc.DataPtr   = &Ctxt->u;
-    Ctxt->BufferDesc.MaxDataSz = sizeof(Ctxt->u);
+    Ctxt->BufferDesc.NetBuf.BasePtr = Ctxt->u.MessageBuffer;
+    Ctxt->BufferDesc.NetBuf.MaxSz   = sizeof(Ctxt->u);
 
     switch (Assignment->JobType)
     {

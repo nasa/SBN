@@ -88,11 +88,6 @@ void Test_SBN_Filter_Mutation(void)
     Peer->Filters[0] = NULL;
     Peer->Filters[1] = FilterInterfacePtr;
 
-    BufD.ActualDataSz = sizeof(Msg);
-    BufD.MaxDataSz    = sizeof(Msg);
-    BufD.DataPtr      = &Msg;
-    BufD.MsgType      = SBN_APP_MSG;
-
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INVALID), SBN_SUCCESS);
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INBOUND), SBN_SUCCESS);
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_OUTBOUND), SBN_SUCCESS);

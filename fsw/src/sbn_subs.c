@@ -20,13 +20,10 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include "cfe_msgids.h"
-#include "sbn_pack.h"
+#include "sbn_encode.h"
 #include "sbn_error.h"
 #include "sbn_outbound.h"
 #include "sbn_filter.h"
-
-// TODO: instead of using void * for the buffer for SBN messages, use
-// a struct that has the SBN header in packed bytes.
 
 /*----------------------------------------------------------------
  *
@@ -77,6 +74,12 @@ SBN_SubChange_t *SBN_Subs_GetPrevChangeEntry(SBN_SubJournal_t *Journal, uint32 V
 void SBN_Subs_RegisterChange(SBN_SubJournal_t *Journal, bool IsSubscribe, CFE_SB_MsgId_t MsgId, CFE_SB_Qos_t QoS)
 {
     SBN_SubChange_t *ChangeRec;
+
+    OS_printf("%s(): Ver=%u IsSubscribe=%d, MsgId=%x\n",
+              __func__,
+              (unsigned int)Journal->CurrVersion,
+              (int)IsSubscribe,
+              (unsigned int)CFE_SB_MsgIdToValue(MsgId));
 
     ChangeRec = SBN_Subs_GetChangeEntry(Journal, Journal->CurrVersion);
 
@@ -203,32 +206,43 @@ SBN_Status_t SBN_SendSubsRequests(void)
 static SBN_Status_t
 SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, const SBN_SubChange_t *SubChange, SBN_PeerRecord_t *PeerRec)
 {
-    SBN_PackState_t Pack;
+    /* This is just a normal subscription msg with only one entry filled out */
+    SBN_AppMsg_PeerSub_Payload_t *Buf;
+    size_t                        PackSz;
+    SBN_MsgType_t                 MsgType;
 
-    SBN_Pack_Init(&Pack, BufD->DataPtr, BufD->MaxDataSz, 0);
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, 1);
+    Buf = &BufD->ProtoMsg.PeerSub;
 
-    SBN_Pack_MsgID(&Pack, SubChange->MsgId);
-    SBN_Pack_Data(&Pack, &SubChange->QoS, sizeof(SubChange->QoS)); /* 2 uint8's */
+    strncpy(Buf->Info.VersionHash, SBN_IDENT, sizeof(Buf->Info.VersionHash));
+    Buf->SubList[0].MsgID = SubChange->MsgId;
+    Buf->SubList[0].QoS   = SubChange->QoS;
+    Buf->Info.SubCnt      = 1;
+
+    PackSz =
+        SBN_Codec_PackPeerSubPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf), SBN_NetBuffer_GetAvail(&BufD->NetBuf), Buf);
+
+    if (PackSz == 0)
+    {
+        return SBN_ERROR;
+    }
+
+    SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
 
     EVSSendDbg(SBN_PEER_EID,
                "send local sub to peer %d:%d",
                SBN_Peer_GetSpacecraftID(PeerRec),
                SBN_Peer_GetProcessorID(PeerRec));
 
-    BufD->ActualDataSz = SBN_Pack_GetPosition(&Pack);
-
     if (SubChange->IsSubscribe)
     {
-        BufD->MsgType = SBN_SUB_MSG;
+        MsgType = SBN_SUB_MSG;
     }
     else
     {
-        BufD->MsgType = SBN_UNSUB_MSG;
+        MsgType = SBN_UNSUB_MSG;
     }
 
-    return SBN_Outbound_SendToPeer(BufD, SBN_Peer_GetIntfData(PeerRec));
+    return SBN_Outbound_SendToPeer(BufD, SBN_Peer_GetIntfData(PeerRec), MsgType);
 }
 
 /*----------------------------------------------------------------
@@ -239,41 +253,47 @@ SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, const SBN_SubChange_t *SubChan
  *-----------------------------------------------------------------*/
 SBN_Status_t SBN_Subs_SendLocalToPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
 {
-    SBN_Status_t           Status;
-    SBN_PackState_t        Pack;
-    uint32                 SubsVersion;
-    SBN_SubscriptionSet_t *SubSet;
-    SBN_SubCnt_t           i;
+    SBN_Status_t                  Status;
+    uint32                        SubsVersion;
+    SBN_AppMsg_PeerSub_Payload_t *Buf;
+    SBN_SubscriptionSet_t        *SubSet;
+    SBN_SubCnt_t                  i;
+    size_t                        PackSz;
 
+    Buf         = &BufD->ProtoMsg.PeerSub;
     SubsVersion = SBN_AppData.SubQ.CurrVersion;
     SubSet      = &SBN_AppData.SubSet;
 
-    SBN_Pack_Init(&Pack, BufD->DataPtr, BufD->MaxDataSz, 0);
-
-    SBN_Pack_Data(&Pack, (void *)SBN_IDENT, SBN_IDENT_LEN);
-    SBN_Pack_UInt16(&Pack, SubSet->SubCnt);
-
+    strncpy(Buf->Info.VersionHash, SBN_IDENT, sizeof(Buf->Info.VersionHash));
     for (i = 0; i < SubSet->SubCnt; i++)
     {
-        SBN_Pack_MsgID(&Pack, SubSet->Subs[i].MsgID);
-        /* 2 uint8's */
-        SBN_Pack_Data(&Pack, &SubSet->Subs[i].QoS, sizeof(SubSet->Subs[i].QoS));
-    } /* end for */
+        Buf->SubList[i].MsgID = SubSet->Subs[i].MsgID;
+        Buf->SubList[i].QoS   = SubSet->Subs[i].QoS;
+    }
+    Buf->Info.SubCnt = i;
+
+    PackSz =
+        SBN_Codec_PackPeerSubPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf), SBN_NetBuffer_GetAvail(&BufD->NetBuf), Buf);
+
+    if (PackSz == 0)
+    {
+        return SBN_ERROR;
+    }
+
+    SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
 
     EVSSendDbg(SBN_PEER_EID,
                "send local subs to peer %d:%d",
                SBN_Peer_GetSpacecraftID(PeerRec),
                SBN_Peer_GetProcessorID(PeerRec));
 
-    BufD->ActualDataSz = SBN_Pack_GetPosition(&Pack);
-    BufD->MsgType      = SBN_SUB_MSG;
-
-    Status = SBN_Outbound_SendToPeer(BufD, SBN_Peer_GetIntfData(PeerRec));
+    Status = SBN_Outbound_SendToPeer(BufD, SBN_Peer_GetIntfData(PeerRec), SBN_SUB_MSG);
 
     if (Status == SBN_SUCCESS)
     {
         /* Record that we sent this version of the subs table to the peer */
         PeerRec->Priv.PeerSentSubVersion = SubsVersion;
+        PeerRec->Priv.SubscriptionsSent  = true;
     }
 
     return Status;
@@ -519,30 +539,40 @@ SBN_Status_t SBN_Subs_PollCycle(void)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
+SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, bool IsSubscribe)
 {
-    SBN_Status_t         SBN_Status;
-    SBN_UnpackState_t    Pack;
-    char                 VersionHash[SBN_IDENT_LEN];
-    SBN_SubCnt_t         SubIdx;
-    uint16               SubCnt;
-    CFE_SB_MsgId_t       MsgID;
-    CFE_SB_Qos_t         QoS;
-    bool                 IsSubscribe = (BufD->MsgType == SBN_SUB_MSG);
-    SBN_PeerInterface_t *Peer        = SBN_Peer_GetIntfData(PeerRec);
+    SBN_Status_t                  SBN_Status;
+    SBN_AppMsg_PeerSub_Payload_t *Buf;
+    SBN_SubCnt_t                  SubIdx;
+    uint16                        SubCnt;
+    CFE_SB_MsgId_t                MsgID;
+    CFE_SB_Qos_t                  QoS;
+    size_t                        UnpackSz;
+    SBN_PeerInterface_t          *Peer = SBN_Peer_GetIntfData(PeerRec);
 
-    SBN_Unpack_Init(&Pack, BufD->DataPtr, BufD->ActualDataSz);
+    Buf = &BufD->ProtoMsg.PeerSub;
 
-    SBN_Unpack_Data(&Pack, VersionHash, SBN_IDENT_LEN);
+    UnpackSz = SBN_Codec_UnpackPeerSubPayload(Buf,
+                                              SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                              SBN_NetBuffer_GetTail(&BufD->NetBuf));
+    SBN_NetBuffer_Advance(&BufD->NetBuf, UnpackSz);
 
-    if (strncmp(VersionHash, SBN_IDENT, SBN_IDENT_LEN))
+    if (UnpackSz == 0)
     {
-        EVSSendErr(SBN_PROTO_EID, "version number mismatch with peer CpuID %d", SBN_Peer_GetProcessorID(PeerRec));
         return SBN_ERROR;
     }
 
-    SubCnt = 0;
-    SBN_Unpack_UInt16(&Pack, &SubCnt);
+    if (strncmp(Buf->Info.VersionHash, SBN_IDENT, sizeof(Buf->Info.VersionHash)) != 0)
+    {
+        EVSSendErr(SBN_PROTO_EID,
+                   "version number mismatch with peer CpuID %d:%d",
+                   SBN_Peer_GetProcessorID(PeerRec),
+                   SBN_Peer_GetSpacecraftID(PeerRec));
+        return SBN_ERROR;
+    }
+
+    /* NOTE: The unpack should have ensured this already.  This check may be redundant. */
+    SubCnt = Buf->Info.SubCnt;
 
     if (SubCnt > SBN_MISSION_MAX_SUBS_PER_PEER)
     {
@@ -551,11 +581,8 @@ SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDe
 
     for (SubIdx = 0; SubIdx < SubCnt; SubIdx++)
     {
-        MsgID = CFE_SB_INVALID_MSG_ID;
-        QoS   = CFE_SB_DEFAULT_QOS;
-
-        SBN_Unpack_MsgID(&Pack, &MsgID);
-        SBN_Unpack_Data(&Pack, &QoS, sizeof(QoS));
+        MsgID = Buf->SubList[SubIdx].MsgID;
+        QoS   = Buf->SubList[SubIdx].QoS;
 
         SBN_Status = SBN_Filter_Remap(&MsgID, Peer);
         if (SBN_Status == SBN_SUCCESS)
@@ -790,8 +817,15 @@ void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_Buffe
     {
         LastVersion = PeerRec->Priv.PeerSentSubVersion;
 
-        /* First try to send an incremental update to the peer */
-        SBN_Status = SBN_Subs_IncrementPeerSubVersion(BufD, PeerRec);
+        if (PeerRec->Priv.SubscriptionsSent)
+        {
+            /* First try to send an incremental update to the peer */
+            SBN_Status = SBN_Subs_IncrementPeerSubVersion(BufD, PeerRec);
+        }
+        else
+        {
+            SBN_Status = SBN_SUBS_NOT_SYNCED;
+        }
 
         if (SBN_Status == SBN_SUBS_NOT_SYNCED)
         {

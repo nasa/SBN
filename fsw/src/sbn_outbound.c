@@ -27,6 +27,7 @@
 #include "sbn_filter.h"
 #include "sbn_worker.h"
 #include "sbn_connection.h"
+#include "sbn_encode.h"
 
 /*----------------------------------------------------------------
  *
@@ -64,61 +65,22 @@ bool SBN_Outbound_IsScheduled(SBN_PeerRecord_t *PeerRec)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-SBN_Status_t SBN_Outbound_GetMsg(SBN_BufferDesc_t *BufD, CFE_SB_PipeId_t PeerPipe, int32 Timeout)
-{
-    const CFE_SB_Buffer_t *SbBufPtr;
-    CFE_MSG_Size_t         MsgSz;
-    SBN_Status_t           SBN_Status;
-    CFE_Status_t           CFE_Status;
-
-    /* if peer data is not in use, go to next peer */
-    SbBufPtr   = NULL;
-    CFE_Status = CFE_SB_ReceiveBuffer((CFE_SB_Buffer_t **)&SbBufPtr, PeerPipe, Timeout);
-
-    if (CFE_Status == CFE_SB_TIME_OUT || CFE_Status == CFE_SB_NO_MESSAGE)
-    {
-        /* This is OK */
-        SBN_Status = SBN_IF_EMPTY;
-    }
-    else if (CFE_Status != CFE_SUCCESS)
-    {
-        /* This is a problem */
-        SBN_Status = SBN_ERROR;
-    }
-    else if (CFE_MSG_GetSize(&SbBufPtr->Msg, &MsgSz) != CFE_SUCCESS || MsgSz > BufD->MaxDataSz)
-    {
-        SBN_Status = SBN_ERROR;
-    }
-    else
-    {
-        /* Got a valid buffer and size */
-
-        /* For now simply copy it so we can change/modify the message as needed without violating
-         * the const-ness of the software bus buffer.  In the future this should be more integrated
-         * with encoding/packing so its not an "extra" copy */
-        memcpy(BufD->DataPtr, &SbBufPtr->Msg, MsgSz);
-        BufD->ActualDataSz = MsgSz;
-
-        SBN_Status = SBN_SUCCESS;
-    }
-
-    return SBN_Status;
-}
-
-/*----------------------------------------------------------------
- *
- * Application-scope internal function
- * See description in header file for argument/return detail
- *
- *-----------------------------------------------------------------*/
-SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Peer)
+SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType)
 {
     SBN_NetInterface_t *Net;
     SBN_Status_t        SBN_Status;
+    size_t              MsgSz;
 
     Net = Peer->Net;
 
-    SBN_Status = Net->IfOps->Send(Peer, BufD->MsgType, BufD->ActualDataSz, BufD->DataPtr);
+    /* There should have been space reserved for the header */
+    MsgSz = SBN_NetBuffer_GetPosition(&BufD->NetBuf);
+    if (MsgSz > SBN_PACKED_HDR_SZ)
+    {
+        MsgSz -= SBN_PACKED_HDR_SZ;
+    }
+
+    SBN_Status = Net->IfOps->Send(Peer, MsgType, MsgSz, BufD);
 
     if (SBN_Status != SBN_SUCCESS)
     {
@@ -132,9 +94,55 @@ SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t
     /* for clients that need a poll or heartbeat, update time even when failing */
     OS_GetLocalTime(&Peer->LastSend);
 
-    /* Reset the buffer because this message was sent */
-    BufD->MsgType      = SBN_NO_MSG;
-    BufD->ActualDataSz = 0;
+    return SBN_Status;
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in header file for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+SBN_Status_t SBN_Outbound_ForwardMsg(SBN_BufferDesc_t *BufD, const CFE_SB_Buffer_t *BufPtr, SBN_PeerInterface_t *Peer)
+{
+    SBN_Status_t SBN_Status;
+    size_t       PackSz;
+
+    /* Apply the mutation filter.  This is done on a copy of the HEADER only.
+     * The intent here is to minimize the amount which is thrown out if this
+     * decides not to forward the message.  Historically the payload of SB app
+     * messages is a black box to SBN, so the filter could not have actually
+     * modified the payload in any sort of known manner. */
+    memcpy(&BufD->ProtoMsg.AppMsg, &BufPtr->Msg, sizeof(CFE_MSG_Message_t));
+    SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_OUTBOUND);
+
+    if (SBN_Status == SBN_SUCCESS)
+    {
+        /* This packs the result of the Mutation filter, which might be different than the original */
+        PackSz = SBN_Codec_PackSbMsgHeader(SBN_NetBuffer_GetTail(&BufD->NetBuf),
+                                           SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                           &BufD->ProtoMsg.AppMsg);
+        if (PackSz != 0)
+        {
+            SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
+            PackSz = SBN_Codec_PackSbMsgPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf),
+                                                SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                                &BufD->ProtoMsg.AppMsg,
+                                                BufPtr);
+        }
+
+        if (PackSz == 0)
+        {
+            /* This is an error */
+            SBN_Status = SBN_ERROR;
+        }
+        else
+        {
+            SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
+
+            SBN_Status = SBN_Outbound_SendToPeer(BufD, Peer, SBN_APP_MSG);
+        }
+    }
 
     return SBN_Status;
 }
@@ -149,20 +157,35 @@ void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD,
 {
     const CFE_SB_Buffer_t *BufPtr;
     int32                  TimeOut;
-    CFE_MSG_Size_t         MsgSz;
     CFE_Status_t           CFE_Status;
     SBN_Status_t           SBN_Status;
     bool                   IsOK;
+    SBN_NetBufferDesc_t    OrigNetBuffer;
     SBN_PeerInterface_t   *Peer = SBN_Peer_GetIntfData(PeerRec);
 
     IsOK   = Peer->Connected;
     BufPtr = NULL;
+
+    /* Reserve space at the beginning of the buffer for the (future) SBN header */
+    if (SBN_NetBuffer_GetAvail(&BufD->NetBuf) < SBN_PACKED_HDR_SZ)
+    {
+        /* This should not happen */
+        return;
+    }
+
+    SBN_NetBuffer_Advance(&BufD->NetBuf, SBN_PACKED_HDR_SZ);
+
+    /* Save this so it can be restored later */
+    OrigNetBuffer = BufD->NetBuf;
 
     /* First take care of connection maintenance - subscription sync and protocol messages */
     /* This is done independently of whether the connection is ready for data */
     SBN_Connection_CheckPeer(PeerRec, BufD);
     if (IsOK)
     {
+        /* Reset buffer in case CheckPeer sent something */
+        BufD->NetBuf = OrigNetBuffer;
+
         SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, BufD);
 
         /* Confirm that the local pipe is OK before trying to read it.
@@ -189,6 +212,8 @@ void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD,
     {
         --MsgLim;
 
+        BufD->NetBuf = OrigNetBuffer;
+
         CFE_Status = CFE_SB_ReceiveBuffer((CFE_SB_Buffer_t **)&BufPtr, Peer->Pipe, TimeOut);
         if (CFE_Status != CFE_SUCCESS)
         {
@@ -197,27 +222,24 @@ void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD,
             break;
         }
 
-        if (CFE_MSG_GetSize(&BufPtr->Msg, &MsgSz) != CFE_SUCCESS)
+        /* We can apply a gatekeeper filter immediately, as it is read-only */
+        SBN_Status = SBN_Filter_Gatekeeper(&BufPtr->Msg, Peer, SBN_Filter_Direction_OUTBOUND);
+        if (SBN_Status == SBN_SUCCESS)
         {
-            /* this is not supposed to happen */
-            IsOK = false;
+            SBN_Status = SBN_Outbound_ForwardMsg(BufD, BufPtr, Peer);
         }
-        else if (MsgSz <= BufD->MaxDataSz)
+
+        if (SBN_Status == SBN_IF_EMPTY)
         {
-            /* We must make a copy of the message before modifying it.
-             * TODO: this is highly inefficient - replace with a useful copy */
-            memcpy(BufD->DataPtr, &BufPtr->Msg, MsgSz);
-            BufD->ActualDataSz = MsgSz;
-            BufD->MsgType      = SBN_APP_MSG;
+            /* just drop it */
+            continue;
+        }
 
-            SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_OUTBOUND);
-            if (SBN_Status == SBN_SUCCESS)
-            {
-                SBN_Status = SBN_Outbound_SendToPeer(BufD, Peer);
-
-                /* The connection might have been broken, stop trying to send if this fails */
-                IsOK = (SBN_Status == SBN_SUCCESS);
-            }
+        if (SBN_Status != SBN_SUCCESS)
+        {
+            /* something else wrong */
+            IsOK = false;
+            break;
         }
     }
 

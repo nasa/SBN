@@ -34,6 +34,9 @@ typedef struct SBN_PeerPrivState
     /* Flag indicating that the initial protocol message was sent to the peer */
     bool ProtoMsgSent;
 
+    /* Flag indicating that the initial subscription set was sent to the peer */
+    bool SubscriptionsSent;
+
     /* The subscription version which is currently reflected in the pipe, from incremental
      * updates since initial creation */
     uint32 LocalPipeCurrSubVersion;

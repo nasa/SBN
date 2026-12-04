@@ -25,6 +25,7 @@
 #include "sbn_resource.h"
 #include "sbn_connection.h"
 #include "sbn_filter.h"
+#include "sbn_encode.h"
 
 /*----------------------------------------------------------------
  *
@@ -96,26 +97,67 @@ SBN_Status_t SBN_Inbound_ForwardMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
     SBN_Status_t         SBN_Status;
     CFE_Status_t         CFE_Status;
     SBN_PeerInterface_t *Peer;
+    size_t               UnpackSz;
+    CFE_SB_Buffer_t     *SbBuf;
 
-    Peer = SBN_Peer_GetIntfData(PeerRec);
+    Peer  = SBN_Peer_GetIntfData(PeerRec);
+    SbBuf = NULL;
 
-    /* Note- this goes directly to mutation because this is the backward compatible one.
-     * In a future update this should change to being a gatekeeper */
-    SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_INBOUND);
+    /* First unpack only the header, to see if we should pass this through */
+    UnpackSz = SBN_Codec_UnpackSbMsgHeader(&BufD->ProtoMsg.AppMsg,
+                                           SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                           SBN_NetBuffer_GetTail(&BufD->NetBuf));
+    if (UnpackSz == 0)
+    {
+        SBN_Status = SBN_ERROR;
+    }
+    else
+    {
+        /* track that the header was decoded */
+        SBN_NetBuffer_Advance(&BufD->NetBuf, UnpackSz);
+
+        /* Now apply any mutations (this may change/update the MsgId) */
+        SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_INBOUND);
+    }
 
     /* includes SBN_IF_EMPTY, for when filter recommends removing */
     if (SBN_Status == SBN_SUCCESS)
     {
-        CFE_Status = CFE_SB_TransmitMsg((const CFE_MSG_Message_t *)BufD->DataPtr, false);
+        UnpackSz = SBN_Codec_UnpackSbMsgPayload(&SbBuf,
+                                                &BufD->ProtoMsg.AppMsg,
+                                                SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                                SBN_NetBuffer_GetTail(&BufD->NetBuf));
 
-        if (CFE_Status != CFE_SUCCESS)
+        if (SbBuf == NULL || UnpackSz == 0)
         {
-            EVSSendErr(SBN_SB_EID,
-                       "CFE_SB_TransmitMsg error (Status=%d MsgType=0x%x)",
-                       (int)CFE_Status,
-                       (unsigned int)BufD->MsgType);
+            EVSSendErr(SBN_SB_EID, "SBN_Codec_UnpackSbMsgPayload error (Size=0x%x)", (unsigned int)UnpackSz);
+
             SBN_Status = SBN_ERROR;
-        } /* end if */
+        }
+        else
+        {
+            /* this is just to track that it was decoded */
+            SBN_NetBuffer_Advance(&BufD->NetBuf, UnpackSz);
+
+            CFE_Status = CFE_SB_TransmitBuffer(SbBuf, false);
+
+            if (CFE_Status == CFE_SUCCESS)
+            {
+                /* The SB consumes/recycles the buffer after a successful transmit */
+                SbBuf = NULL;
+            }
+            else
+            {
+                EVSSendErr(SBN_SB_EID, "CFE_SB_TransmitBuffer error (Status=%d)", (int)CFE_Status);
+                SBN_Status = SBN_ERROR;
+            }
+        }
+    }
+
+    if (SBN_Status != SBN_SUCCESS && SbBuf != NULL)
+    {
+        /* Be sure to de-allocate the buffer if an error happened */
+        CFE_SB_ReleaseMessageBuffer(SbBuf);
     }
 
     return SBN_Status;
@@ -127,29 +169,23 @@ SBN_Status_t SBN_Inbound_ForwardMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
+SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec, SBN_MsgType_t MsgType)
 {
     static const char FAIL_PREFIX[] = "ERROR: could not process peer message:";
     SBN_Status_t      SBN_Status;
-
-    if (!PeerRec)
-    {
-        EVSSendErr(SBN_PEERTASK_EID, "%s unknown peer (ProcessorID=%d)", FAIL_PREFIX, (int)BufD->ProcessorID);
-        return SBN_ERROR;
-    } /* end if */
 
     /* Everything that comes through here (including protocol messages) bumps the recv time */
     OS_GetLocalTime(&PeerRec->Intf.LastRecv);
     PeerRec->Intf.Counts.RecvCnt++;
 
     /* Check if message is protocol-specific (unkown to SBN core) */
-    if (BufD->MsgType & SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK)
+    if (MsgType & SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK)
     {
-        EVSSendDbg(SBN_PEERTASK_EID, "SBN received module-specific message type: 0x%08x", (unsigned int)BufD->MsgType);
+        EVSSendDbg(SBN_PEERTASK_EID, "SBN received module-specific message type: 0x%08x", (unsigned int)MsgType);
         return SBN_SUCCESS;
     }
 
-    switch (BufD->MsgType)
+    switch (MsgType)
     {
         case SBN_NO_MSG:
             SBN_Status = SBN_SUCCESS;
@@ -161,12 +197,14 @@ SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
             SBN_Status = SBN_Inbound_ForwardMsg(BufD, PeerRec);
             break;
         case SBN_SUB_MSG:
+            SBN_Status = SBN_Subs_ProcessMsgFromPeer(PeerRec, BufD, true);
+            break;
         case SBN_UNSUB_MSG:
-            SBN_Status = SBN_Subs_ProcessMsgFromPeer(PeerRec, BufD);
+            SBN_Status = SBN_Subs_ProcessMsgFromPeer(PeerRec, BufD, false);
             break;
         default:
             /* Should I generate an event? Probably... */
-            EVSSendErr(SBN_PEERTASK_EID, "%s unknown message type 0x%08x", FAIL_PREFIX, (unsigned int)BufD->MsgType);
+            EVSSendErr(SBN_PEERTASK_EID, "%s unknown message type 0x%08x", FAIL_PREFIX, (unsigned int)MsgType);
             SBN_Status = SBN_ERROR;
             break;
     } /* end switch */
@@ -183,6 +221,11 @@ SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
 void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, int32 MsgLim)
 {
     SBN_Status_t         Status;
+    SBN_MsgSz_t          LocalMsgSz;
+    SBN_MsgType_t        LocalMsgType;
+    SBN_ProcessorID_t    LocalProcessorID;
+    SBN_SpacecraftID_t   LocalSpacecraftID;
+    SBN_NetBufferDesc_t  OrigNetBuffer;
     SBN_PeerInterface_t *Peer;
     SBN_NetInterface_t  *Net;
     bool                 IsOK;
@@ -191,19 +234,20 @@ void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, 
     Net  = Peer->Net;
     IsOK = Peer->Connected;
 
+    /* Snapshot the original net buffer, this allows it to be reset each loop */
+    OrigNetBuffer = BufD->NetBuf;
+
     EVSSendDbg(SBN_PEERTASK_EID, "Try to receive from peer...");
 
     while (MsgLim > 0 && IsOK)
     {
         --MsgLim;
 
-        Status = Net->IfOps->RecvFromPeer(Net,
-                                          Peer,
-                                          &BufD->MsgType,
-                                          &BufD->ActualDataSz,
-                                          &BufD->ProcessorID,
-                                          &BufD->SpacecraftID,
-                                          BufD->DataPtr);
+        /* Reset the net buf */
+        BufD->NetBuf = OrigNetBuffer;
+
+        Status = Net->IfOps
+                     ->RecvFromPeer(Net, Peer, &LocalMsgType, &LocalMsgSz, &LocalProcessorID, &LocalSpacecraftID, BufD);
 
         if (Status == SBN_IF_EMPTY)
         {
@@ -212,7 +256,7 @@ void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, 
         }
         if (Status == SBN_SUCCESS)
         {
-            SBN_Inbound_ProcessMsg(BufD, PeerRec);
+            SBN_Inbound_ProcessMsg(BufD, PeerRec, LocalMsgType);
         }
         else
         {
@@ -245,12 +289,20 @@ void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, 
 void SBN_Inbound_ServiceNet(SBN_NetRecord_t *NetRec, SBN_BufferDesc_t *BufD, int32 MsgLim)
 {
     SBN_Status_t        Status;
+    SBN_MsgSz_t         LocalMsgSz;
+    SBN_MsgType_t       LocalMsgType;
+    SBN_ProcessorID_t   LocalProcessorID;
+    SBN_SpacecraftID_t  LocalSpacecraftID;
     SBN_PeerRecord_t   *PeerRec;
     SBN_NetInterface_t *Net;
+    SBN_NetBufferDesc_t OrigNetBuffer;
     bool                IsOK;
 
     Net  = SBN_Net_GetIntfData(NetRec);
     IsOK = true;
+
+    /* Snapshot the original net buffer, this allows it to be reset each loop */
+    OrigNetBuffer = BufD->NetBuf;
 
     EVSSendDbg(SBN_PEERTASK_EID, "Try to receive from net...");
 
@@ -258,12 +310,10 @@ void SBN_Inbound_ServiceNet(SBN_NetRecord_t *NetRec, SBN_BufferDesc_t *BufD, int
     {
         --MsgLim;
 
-        Status = Net->IfOps->RecvFromNet(Net,
-                                         &BufD->MsgType,
-                                         &BufD->ActualDataSz,
-                                         &BufD->ProcessorID,
-                                         &BufD->SpacecraftID,
-                                         BufD->DataPtr);
+        /* Reset the net buf */
+        BufD->NetBuf = OrigNetBuffer;
+
+        Status = Net->IfOps->RecvFromNet(Net, &LocalMsgType, &LocalMsgSz, &LocalProcessorID, &LocalSpacecraftID, BufD);
 
         if (Status == SBN_IF_EMPTY)
         {
@@ -272,9 +322,15 @@ void SBN_Inbound_ServiceNet(SBN_NetRecord_t *NetRec, SBN_BufferDesc_t *BufD, int
         }
         if (Status == SBN_SUCCESS)
         {
-            /* Note - ProcessPeerMsg handles an unknown (NULL) peer */
-            PeerRec = SBN_GetPeerRecord(NetRec, BufD->ProcessorID, BufD->SpacecraftID);
-            SBN_Inbound_ProcessMsg(BufD, PeerRec);
+            PeerRec = SBN_GetPeerRecord(NetRec, LocalProcessorID, LocalSpacecraftID);
+            if (!PeerRec)
+            {
+                EVSSendErr(SBN_PEERTASK_EID, "%s: unknown peer (ProcessorID=%d)", __func__, (int)LocalProcessorID);
+            }
+            else
+            {
+                SBN_Inbound_ProcessMsg(BufD, PeerRec, LocalMsgType);
+            }
         }
         else
         {

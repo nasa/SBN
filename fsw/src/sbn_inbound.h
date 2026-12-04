@@ -117,10 +117,11 @@ bool SBN_Inbound_IsNetScheduled(SBN_NetRecord_t *NetRec);
  *
  * @param[inout] PeerRec   The peer record structure
  * @param[inout] BufD      The buffer containing a message from the peer
+ * @param[in]    MsgType   The type of message being processed
  *
  * @return SBN_SUCCESS on successful processing, SBN_ERROR otherwise
  */
-SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec);
+SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec, SBN_MsgType_t MsgType);
 
 /**
  * @brief Inbound data top-level maintenance function

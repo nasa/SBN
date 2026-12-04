@@ -27,18 +27,6 @@
 
 /*
  * ----------------------------------------------------
- * Generated stub function for SBN_Worker_MarkJobComplete()
- * ----------------------------------------------------
- */
-void SBN_Worker_MarkJobComplete(uint32 JobId)
-{
-    UT_GenStub_AddParam(SBN_Worker_MarkJobComplete, uint32, JobId);
-
-    UT_GenStub_Execute(SBN_Worker_MarkJobComplete, Basic, NULL);
-}
-
-/*
- * ----------------------------------------------------
  * Generated stub function for SBN_Worker_DispatchAssignment()
  * ----------------------------------------------------
  */
@@ -115,6 +103,18 @@ bool SBN_Worker_IsJobPending(uint32 JobId)
     UT_GenStub_Execute(SBN_Worker_IsJobPending, Basic, NULL);
 
     return UT_GenStub_GetReturnValue(SBN_Worker_IsJobPending, bool);
+}
+
+/*
+ * ----------------------------------------------------
+ * Generated stub function for SBN_Worker_MarkJobComplete()
+ * ----------------------------------------------------
+ */
+void SBN_Worker_MarkJobComplete(uint32 JobId)
+{
+    UT_GenStub_AddParam(SBN_Worker_MarkJobComplete, uint32, JobId);
+
+    UT_GenStub_Execute(SBN_Worker_MarkJobComplete, Basic, NULL);
 }
 
 /*

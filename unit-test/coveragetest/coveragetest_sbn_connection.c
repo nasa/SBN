@@ -21,6 +21,7 @@
 #include "sbn_connection.h"
 #include "sbn_error.h"
 #include "sbn_outbound.h"
+#include "sbn_encode.h"
 
 static SBN_Status_t SBN_UT_PollPeer_Err(SBN_PeerInterface_t *Peer)
 {
@@ -34,20 +35,10 @@ void Test_SBN_Connection_SendProtocolVersionMsg_SendErr(void)
     /* Test case for:
      * SBN_Status_t SBN_Connection_SendProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
      */
-    uint8            Buf[16];
     SBN_BufferDesc_t BufD;
     memset(&BufD, 0, sizeof(BufD));
 
-    BufD.DataPtr   = Buf;
-    BufD.MaxDataSz = sizeof(Buf);
-
     UT_SetDefaultReturnValue(UT_KEY(SBN_Outbound_SendToPeer), SBN_ERROR);
-    UtAssert_INT32_EQ(SBN_Connection_SendProtocolVersionMsg(&BufD, PeerRec), SBN_ERROR);
-
-    /* Also cover the case where the buffer is too small */
-    BufD.MaxDataSz = 0;
-
-    UT_ResetState(UT_KEY(SBN_Outbound_SendToPeer));
     UtAssert_INT32_EQ(SBN_Connection_SendProtocolVersionMsg(&BufD, PeerRec), SBN_ERROR);
 }
 
@@ -58,14 +49,15 @@ void Test_SBN_Connection_SendProtocolVersionMsg_Nominal(void)
     /* Test case for:
      * SBN_Status_t SBN_Connection_SendProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
      */
-    uint8            Buf[16];
     SBN_BufferDesc_t BufD;
     memset(&BufD, 0, sizeof(BufD));
 
-    BufD.DataPtr   = Buf;
-    BufD.MaxDataSz = sizeof(Buf);
+    uint8 Buf[SBN_PACKED_HDR_SZ + 16];
+    BufD.NetBuf.BasePtr = Buf;
+    BufD.NetBuf.MaxSz   = sizeof(Buf);
 
     UtAssert_INT32_EQ(SBN_Connection_SendProtocolVersionMsg(&BufD, PeerRec), SBN_SUCCESS);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 1);
 }
 
 void Test_SBN_Connection_RecvProtocolVersionMsg_VerErr(void)
@@ -74,21 +66,23 @@ void Test_SBN_Connection_RecvProtocolVersionMsg_VerErr(void)
 
     UT_CheckEvent_Setup(SBN_SB_EID, "SBN protocol version mismatch with peer ");
 
-    uint8 ver = SBN_PROTO_VER + 1;
+    SBN_BufferDesc_t             BufD;
+    SBN_AppMsg_Version_Payload_t VerBuf;
+    uint8                        Buf[SBN_PACKED_HDR_SZ + 16];
 
-    SBN_BufferDesc_t BufD;
     memset(&BufD, 0, sizeof(BufD));
 
-    BufD.MsgType      = SBN_PROTO_MSG;
-    BufD.ActualDataSz = sizeof(ver);
-    BufD.MaxDataSz    = BufD.ActualDataSz;
-    BufD.DataPtr      = &ver;
+    BufD.NetBuf.BasePtr = Buf;
+    BufD.NetBuf.MaxSz   = sizeof(Buf);
+
+    VerBuf.Ver = SBN_PROTO_VER + 1;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackVersionPayload), &VerBuf, sizeof(VerBuf), false);
 
     UtAssert_INT32_EQ(SBN_Connection_RecvProtocolVersionMsg(&BufD, PeerRec), SBN_ERROR);
     EVENT_CNT(1);
 
-    /* same but size check fails */
-    BufD.ActualDataSz = 0;
+    /* same but decode failure */
+    UT_SetDeferredRetcode(UT_KEY(SBN_Codec_UnpackVersionPayload), 1, 0);
     UtAssert_INT32_EQ(SBN_Connection_RecvProtocolVersionMsg(&BufD, PeerRec), SBN_ERROR);
 
 } /* end ProcessPeerMsg_ProtoMsg_VerErr() */
@@ -97,18 +91,19 @@ void Test_SBN_Connection_RecvProtocolVersionMsg_Nominal(void)
 {
     START();
 
-    UT_ResetState(0);
     UT_CheckEvent_Setup(SBN_SB_EID, "SBN protocol version match with peer ");
-    SBN_BufferDesc_t BufD;
+
+    SBN_BufferDesc_t             BufD;
+    SBN_AppMsg_Version_Payload_t VerBuf;
+    uint8                        Buf[SBN_PACKED_HDR_SZ + 16];
 
     memset(&BufD, 0, sizeof(BufD));
 
-    uint8 ver = SBN_PROTO_VER;
+    BufD.NetBuf.BasePtr = Buf;
+    BufD.NetBuf.MaxSz   = sizeof(Buf);
 
-    BufD.MsgType      = SBN_PROTO_MSG;
-    BufD.ActualDataSz = sizeof(ver);
-    BufD.MaxDataSz    = BufD.ActualDataSz;
-    BufD.DataPtr      = &ver;
+    VerBuf.Ver = SBN_PROTO_VER;
+    UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackVersionPayload), &VerBuf, sizeof(VerBuf), false);
 
     UtAssert_INT32_EQ(SBN_Connection_RecvProtocolVersionMsg(&BufD, PeerRec), SBN_SUCCESS);
 
@@ -191,11 +186,11 @@ void Test_SBN_Connection_CheckPeer(void)
      */
     SBN_PeerRecord_t *PeerRec = &SBN_AppData.PeerRecords[0];
     SBN_BufferDesc_t  BufD;
-    uint8             Buf[16];
 
+    uint8 Buf[SBN_PACKED_HDR_SZ + 16];
     memset(&BufD, 0, sizeof(BufD));
-    BufD.MaxDataSz = sizeof(Buf);
-    BufD.DataPtr   = Buf;
+    BufD.NetBuf.MaxSz   = sizeof(Buf);
+    BufD.NetBuf.BasePtr = Buf;
 
     PeerRec->Priv.ProtoMsgSent = false;
     PeerRec->Intf.Connected    = false;
@@ -203,31 +198,37 @@ void Test_SBN_Connection_CheckPeer(void)
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_BOOL_FALSE(PeerRec->Priv.ProtoMsgSent);
 
-    IfOpsPtr->PollPeer = NULL;
+    IfOpsPtr->PollPeer  = NULL;
+    BufD.NetBuf.TailPos = 0;
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_BOOL_FALSE(PeerRec->Priv.ProtoMsgSent);
 
     UT_CheckEvent_Setup(SBN_PEERTASK_EID, "failed to poll peer");
 
-    IfOpsPtr->PollPeer = SBN_UT_PollPeer_Err;
+    IfOpsPtr->PollPeer  = SBN_UT_PollPeer_Err;
+    BufD.NetBuf.TailPos = 0;
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_ERROR);
     UtAssert_BOOL_FALSE(PeerRec->Priv.ProtoMsgSent);
     EVENT_CNT(1);
 
     IfOpsPtr->PollPeer      = PollPeer_Nominal;
     PeerRec->Intf.Connected = true;
+    BufD.NetBuf.TailPos     = 0;
     UT_SetDeferredRetcode(UT_KEY(SBN_Outbound_SendToPeer), 1, SBN_ERROR);
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_ERROR);
     UtAssert_BOOL_TRUE(PeerRec->Intf.Connected);
     UtAssert_BOOL_FALSE(PeerRec->Priv.ProtoMsgSent);
+    UtAssert_BOOL_FALSE(PeerRec->Priv.SubscriptionsSent);
 
     UT_ResetState(UT_KEY(SBN_Outbound_SendToPeer));
+    BufD.NetBuf.TailPos = 0;
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_BOOL_TRUE(PeerRec->Intf.Connected);
     UtAssert_BOOL_TRUE(PeerRec->Priv.ProtoMsgSent);
     UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 1);
 
     /* This is to cover the case where the msg was already sent */
+    BufD.NetBuf.TailPos = 0;
     UtAssert_INT32_EQ(SBN_Connection_CheckPeer(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_BOOL_TRUE(PeerRec->Intf.Connected);
     UtAssert_BOOL_TRUE(PeerRec->Priv.ProtoMsgSent);

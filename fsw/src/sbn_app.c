@@ -21,7 +21,6 @@
  */
 #include <string.h>
 
-#include "sbn_pack.h"
 #include "sbn_app.h"
 #include "cfe_es.h" /* PerfLog */
 #include "cfe_psp_endian.h"
@@ -30,6 +29,7 @@
 #include "sbn_error.h"
 #include "sbn_tbl.h"
 #include "sbn_dispatch.h"
+#include "sbn_encode.h"
 #include "sbn_module.h"
 #include "sbn_filter.h"
 #include "sbn_outbound.h"
@@ -57,22 +57,71 @@ void SBN_PackMsg(void             *SBNBuf,
                  SBN_ProcessorID_t SpacecraftID,
                  void             *Msg)
 {
-    SBN_PackState_t Pack;
-    SBN_Pack_Init(&Pack, SBNBuf, MsgSz + SBN_PACKED_HDR_SZ, false);
+    size_t                PackSz;
+    uint8                *OutputBuf;
+    size_t                FullMsgSz;
+    SBN_AppMsg_MetaData_t MetaData;
+    SBN_BufferDesc_t     *BufD = Msg;
 
-    SBN_Pack_UInt32(&Pack, MsgSz);
-    SBN_Pack_UInt8(&Pack, MsgType);
-    SBN_Pack_UInt32(&Pack, ProcessorID);
-    SBN_Pack_UInt32(&Pack, SpacecraftID);
+    FullMsgSz = MsgSz + SBN_PACKED_HDR_SZ;
 
-    if (!Msg || !MsgSz)
+    if (SBNBuf == NULL && BufD != NULL)
     {
-        /* valid to have a NULL pointer/empty size payload */
-        return;
-    } /* end if */
+        OutputBuf = BufD->NetBuf.BasePtr;
+    }
+    else
+    {
+        OutputBuf = SBNBuf;
+    }
 
-    SBN_Pack_Data(&Pack, Msg, MsgSz);
-}
+    if (OutputBuf == NULL)
+    {
+        /* Invalid - no buffer to put packed data.  This is an error, but this is a void function. */
+        return;
+    }
+
+    if (BufD != NULL && OutputBuf == BufD->NetBuf.BasePtr && FullMsgSz > BufD->NetBuf.MaxSz)
+    {
+        /* The output will not fit in the buffer.  This is an error, but this is a void function. */
+        return;
+    }
+
+    memset(&MetaData, 0, sizeof(MetaData));
+    MetaData.MsgSz        = MsgSz;
+    MetaData.MsgType      = MsgType;
+    MetaData.ProcessorID  = ProcessorID;
+    MetaData.SpacecraftID = SpacecraftID;
+
+    /* If the buffer already has content, this will _replace_ the metadata at the beginning.
+     * The expectation is that when encoding the payload, the sender reserved space for this,
+     * and the real message content starts at SBN_PACKED_HDR_SZ offset. */
+    PackSz = SBN_Codec_PackAppMsgMetaData(OutputBuf, SBN_PACKED_HDR_SZ, &MetaData);
+
+    if (PackSz != SBN_PACKED_HDR_SZ)
+    {
+        PackSz = 0;
+    }
+    else if (BufD != NULL && BufD->NetBuf.BasePtr != OutputBuf)
+    {
+        if (MsgSz != 0)
+        {
+            /* If the protocol buffer is not the same as the SBN net buffer, copy the additional data.
+             * This is not efficient and it is only here for backward compatibility.  Protocols should
+             * use the provided buffer instead of making their own buffer for this. */
+            memcpy(OutputBuf + PackSz, SBN_NetBuffer_GetPtr(&BufD->NetBuf, PackSz), MsgSz);
+
+            PackSz = FullMsgSz;
+        }
+
+        /* This is the SBN header that we encoded directly to the provided output buffer */
+        /* NOTE: This is copying in the opposite direction as above.  This is just so the
+         * NetBuf also has the full message as sent, in case it needs to be referenced outside
+         * of the protocol itself (noting that the SBNBuf is local to the protocol and will not
+         * be accessible after the protocol send returns) */
+        memcpy(BufD->NetBuf.BasePtr, OutputBuf, PackSz);
+    }
+
+} /* end SBN_PackMsg */
 
 /*----------------------------------------------------------------
  *
@@ -88,35 +137,77 @@ bool SBN_UnpackMsg(void               *SBNBuf,
                    SBN_SpacecraftID_t *SpacecraftIDPtr,
                    void               *Msg)
 {
-    uint8             t;
-    SBN_UnpackState_t Pack;
+    const uint8          *InputBuf;
+    size_t                InputSz;
+    size_t                UnpackSz;
+    SBN_AppMsg_MetaData_t MetaData;
+    SBN_BufferDesc_t     *BufD = Msg;
 
-    SBN_Unpack_Init(&Pack, SBNBuf, SBN_MAX_PACKED_MSG_SZ);
-
-    *MsgSzPtr = 0;
-    SBN_Unpack_UInt32(&Pack, MsgSzPtr);
-
-    t = 0;
-    SBN_Unpack_UInt8(&Pack, &t);
-    *MsgTypePtr = t;
-
-    SBN_Unpack_UInt32(&Pack, ProcessorIDPtr);
-    SBN_Unpack_UInt32(&Pack, SpacecraftIDPtr);
-
-    if (!*MsgSzPtr)
+    if (SBNBuf == NULL && BufD != NULL)
     {
-        return true;
-    } /* end if */
-
-    /* MsgSz is unsigned, no need to check for <0 */
-    if (*MsgSzPtr > CFE_MISSION_SB_MAX_SB_MSG_SIZE)
+        InputBuf = BufD->NetBuf.BasePtr;
+    }
+    else
     {
-        return false;
-    } /* end if */
+        InputBuf = SBNBuf;
+    }
 
-    SBN_Unpack_Data(&Pack, Msg, *MsgSzPtr);
+    if (InputBuf == NULL)
+    {
+        InputSz = 0;
+    }
+    else if (BufD != NULL && InputBuf == BufD->NetBuf.BasePtr)
+    {
+        InputSz = BufD->NetBuf.TailPos;
+    }
+    else
+    {
+        /* This means the protocol supplied its own buffer.  The size is assumed.
+         * The protocol should be fixed to use the supplied buffer instead.  */
+        InputSz = SBN_MAX_PACKED_MSG_SZ;
+    }
 
-    return true;
+    memset(&MetaData, 0, sizeof(MetaData));
+
+    UnpackSz = SBN_Codec_UnpackAppMsgMetaData(&MetaData, InputSz, InputBuf);
+
+    /* This means it was not decoded correcty.  It's an error. */
+    if (UnpackSz != SBN_PACKED_HDR_SZ || MetaData.MsgSz > SBN_MAX_PACKED_MSG_SZ
+        || (MetaData.MsgSz + UnpackSz) > InputSz)
+    {
+        UnpackSz = 0;
+    }
+    else
+    {
+        InputSz = MetaData.MsgSz + UnpackSz;
+
+        *MsgSzPtr        = MetaData.MsgSz;
+        *MsgTypePtr      = MetaData.MsgType;
+        *ProcessorIDPtr  = MetaData.ProcessorID;
+        *SpacecraftIDPtr = MetaData.SpacecraftID;
+
+        if (BufD != NULL)
+        {
+            if (InputBuf != BufD->NetBuf.BasePtr)
+            {
+                /* Copy the message payload into our own buffer, because we will
+                 * lose the temp buffer that the protocol has provided here.  This
+                 * is inefficient - the protocol should be updated to use the
+                 * provided buffer which allows us to skip this copy */
+                memcpy(BufD->NetBuf.BasePtr, InputBuf, InputSz);
+            }
+
+            /* Adjust the buffer size.  In the inbound direction,
+             * the "Max" now refers to the actual data retrieved from the net,
+             * and the "Tail" refers to the point which has been decoded */
+            BufD->NetBuf.MaxSz   = InputSz;
+            BufD->NetBuf.TailPos = UnpackSz;
+        }
+
+        UnpackSz = InputSz;
+    }
+
+    return (UnpackSz != 0);
 }
 
 /*----------------------------------------------------------------
@@ -129,15 +220,21 @@ bool SBN_UnpackMsg(void               *SBNBuf,
 SBN_Status_t SBN_SendNetMsg(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg, SBN_PeerInterface_t *Peer)
 {
     SBN_BufferDesc_t TempDesc;
+    uint8            TempBuf[MsgSz + SBN_PACKED_HDR_SZ];
 
     memset(&TempDesc, 0, sizeof(TempDesc));
 
-    TempDesc.MsgType      = MsgType;
-    TempDesc.ActualDataSz = MsgSz;
-    TempDesc.MaxDataSz    = MsgSz;
-    TempDesc.DataPtr      = Msg;
+    TempDesc.NetBuf.BasePtr = TempBuf;
+    TempDesc.NetBuf.MaxSz   = sizeof(TempBuf);
 
-    return SBN_Outbound_SendToPeer(&TempDesc, Peer);
+    SBN_NetBuffer_Advance(&TempDesc.NetBuf, SBN_PACKED_HDR_SZ);
+    if (MsgSz != 0)
+    {
+        memcpy(SBN_NetBuffer_GetTail(&TempDesc.NetBuf), Msg, MsgSz);
+        SBN_NetBuffer_Advance(&TempDesc.NetBuf, MsgSz);
+    }
+
+    return SBN_Outbound_SendToPeer(&TempDesc, Peer, MsgType);
 } /* end SBN_SendNetMsg */
 
 /*----------------------------------------------------------------

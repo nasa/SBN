@@ -25,6 +25,7 @@
 #include "sbn_worker.h"
 #include "sbn_outbound.h"
 #include "sbn_filter.h"
+#include "sbn_encode.h"
 
 /*----------------------------------------------------------------
  *
@@ -34,23 +35,26 @@
  *-----------------------------------------------------------------*/
 SBN_Status_t SBN_Connection_SendProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
 {
-    SBN_Status_t SBN_Status;
-    uint8       *ProtocolVer;
+    SBN_Status_t                  SBN_Status;
+    size_t                        PackSz;
+    SBN_AppMsg_Version_Payload_t *Buf;
 
-    ProtocolVer = BufD->DataPtr;
+    Buf = &BufD->ProtoMsg.Version;
 
-    if (BufD->MaxDataSz >= sizeof(*ProtocolVer))
+    Buf->Ver = SBN_PROTO_VER;
+
+    PackSz =
+        SBN_Codec_PackVersionPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf), SBN_NetBuffer_GetAvail(&BufD->NetBuf), Buf);
+
+    if (PackSz == 0)
     {
-        BufD->ActualDataSz = sizeof(*ProtocolVer);
-        BufD->MsgType      = SBN_PROTO_MSG;
-
-        *ProtocolVer = SBN_PROTO_VER;
-
-        SBN_Status = SBN_Outbound_SendToPeer(BufD, &PeerRec->Intf);
+        SBN_Status = SBN_ERROR;
     }
     else
     {
-        SBN_Status = SBN_ERROR;
+        SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
+
+        SBN_Status = SBN_Outbound_SendToPeer(BufD, &PeerRec->Intf, SBN_PROTO_MSG);
     }
 
     return SBN_Status;
@@ -64,25 +68,18 @@ SBN_Status_t SBN_Connection_SendProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_P
  *-----------------------------------------------------------------*/
 SBN_Status_t SBN_Connection_RecvProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
 {
-    SBN_Status_t Status;
-    const uint8 *InMsg;
-    uint8        Ver;
+    SBN_Status_t                  Status;
+    size_t                        UnpackSz;
+    SBN_AppMsg_Version_Payload_t *Buf;
 
-    /* NOTE: this glazes over the packing/unpacking because its a single byte.
-     * should do this properly */
-    InMsg = BufD->DataPtr;
-    Ver   = 0;
+    Buf = &BufD->ProtoMsg.Version;
 
-    if (BufD->ActualDataSz == sizeof(Ver))
-    {
-        Ver = *InMsg;
-    }
-    else
-    {
-        Ver = 0;
-    }
+    UnpackSz = SBN_Codec_UnpackVersionPayload(Buf,
+                                              SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                              SBN_NetBuffer_GetTail(&BufD->NetBuf));
+    SBN_NetBuffer_Advance(&BufD->NetBuf, UnpackSz);
 
-    if (Ver != SBN_PROTO_VER)
+    if (UnpackSz == 0 || Buf->Ver != SBN_PROTO_VER)
     {
         Status = SBN_ERROR;
         EVSSendErr(SBN_SB_EID,
@@ -91,7 +88,7 @@ SBN_Status_t SBN_Connection_RecvProtocolVersionMsg(SBN_BufferDesc_t *BufD, SBN_P
                    SBN_Peer_GetSpacecraftID(PeerRec),
                    SBN_Peer_GetProcessorID(PeerRec),
                    (int)SBN_PROTO_VER,
-                   (int)Ver);
+                   (int)Buf->Ver);
     }
     else
     {
@@ -210,8 +207,9 @@ static SBN_Status_t SBN_Connection_DoPollCycle(SBN_PeerRecord_t *PeerRec, void *
 {
     if (!PeerRec->Intf.Connected)
     {
-        /* this will need to be re-sent */
-        PeerRec->Priv.ProtoMsgSent = false;
+        /* these will need to be re-sent */
+        PeerRec->Priv.ProtoMsgSent      = false;
+        PeerRec->Priv.SubscriptionsSent = false;
     }
 
     return SBN_SUCCESS;

@@ -42,7 +42,8 @@ static void SBN_UT_Pack_Handler(const UT_StubContext_t *Context, UT_EntryKey_t F
     {
         if (UT_Stub_CopyFromLocal(FuncKey, DataSrc, Sz) == Sz)
         {
-            got_data = true;
+            PackPtr->Base.BufUsed += Sz;
+            got_data               = true;
         }
         else if (PackPtr != NULL && PackPtr->Base.Buf != NULL && (PackPtr->Base.BufUsed + Sz) <= PackPtr->Base.BufSz)
         {
@@ -73,7 +74,8 @@ static void SBN_UT_Unpack_Handler(const UT_StubContext_t *Context, UT_EntryKey_t
     {
         if (UT_Stub_CopyToLocal(FuncKey, DataBuf, Sz) == Sz)
         {
-            got_data = true;
+            PackPtr->Base.BufUsed += Sz;
+            got_data               = true;
         }
         else if (PackPtr != NULL && PackPtr->Base.Buf != NULL && (PackPtr->Base.BufUsed + Sz) <= PackPtr->Base.BufSz)
         {

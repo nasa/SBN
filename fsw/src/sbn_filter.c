@@ -264,7 +264,7 @@ SBN_Status_t SBN_Filter_Mutation(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Pe
     memset(&Ctxt, 0, sizeof(Ctxt));
     SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer);
     Ctxt.Dir = Dir;
-    Ctxt.Msg = BufD->DataPtr;
+    Ctxt.Msg = &BufD->ProtoMsg.AppMsg;
 
     return SBN_Filter_DoForAll(SBN_Filter_DoMutation, &Ctxt, Peer->Filters, Peer->FilterCnt);
 }

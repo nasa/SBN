@@ -79,4 +79,187 @@ void SBN_Codec_ReleaseTlmBuffer(SBN_TlmBase_t *MsgPtr);
  */
 CFE_SB_Buffer_t *SBN_Codec_PackTlm(const SBN_TlmBase_t *MsgPtr);
 
+/*************************************************************** */
+/**
+ * @brief Unpacks the message metadata from a received network message
+ *
+ * Populates the supplied buffer with the decoded data found in the
+ * received message.
+ *
+ * @param[out] OutBuf    Pointer to a buffer to hold the decoded data, will be filled
+ * @param[in]  InputSize Size of input/encoded data
+ * @param[in]  InputMsg  Pointer to input/encoded data
+ * @returns Number of bytes processed from input/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_UnpackAppMsgMetaData(SBN_AppMsg_MetaData_t *OutBuf, size_t InputSize, const void *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Unpacks the version payload from a received network message
+ *
+ * Populates the supplied buffer with the decoded data found in the
+ * received message.
+ *
+ * @param[out] OutBuf    Pointer to a buffer to hold the decoded data, will be filled
+ * @param[in]  InputSize Size of input/encoded data
+ * @param[in]  InputMsg  Pointer to input/encoded data
+ * @returns Number of bytes processed from input/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_UnpackVersionPayload(SBN_AppMsg_Version_Payload_t *OutBuf, size_t InputSize, const void *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Unpacks the subscription payload from a received network message
+ *
+ * Populates the supplied buffer with the decoded data found in the
+ * received message.
+ *
+ * @param[out] OutBuf    Pointer to a buffer to hold the decoded data, will be filled
+ * @param[in]  InputSize Size of input/encoded data
+ * @param[in]  InputMsg  Pointer to input/encoded data
+ * @returns Number of bytes processed from input/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_UnpackPeerSubPayload(SBN_AppMsg_PeerSub_Payload_t *OutBuf, size_t InputSize, const void *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Unpacks the software bus message header from a received network message
+ *
+ * Populates the supplied buffer with the decoded data found in the
+ * received message.
+ *
+ * @param[out] OutBuf    Pointer to a buffer to hold the decoded data, will be filled
+ * @param[in]  InputSize Size of input/encoded data
+ * @param[in]  InputMsg  Pointer to input/encoded data
+ * @returns Number of bytes processed from input/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_UnpackSbMsgHeader(CFE_MSG_Message_t *OutBuf, size_t InputSize, const void *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Unpacks the software bus message payload from a received network message
+ *
+ * Populates the supplied buffer with the decoded data found in the received message,
+ * resulting in a complete message ready to send to the software bus.  The data is output
+ * in the form of a complete SB message buffer, which is obtained dynamically from software
+ * bus depending on the size of the actual message being sent.
+ *
+ * Note that decoding may need to reference the actual/pending msg header to determine
+ * the payload format.  This may be different than the original header as it was received
+ * from the network if MsgID translations/filtering is being performed.
+ *
+ * The final message will be comprised of the passed-in header combined with the decoded
+ * payload from the original message.
+ *
+ * @note This may be a verbatim/pass-through if SBN is not aware of the payload format
+ *
+ * Also note that the "Payload" in this context is anything beyond the primary header,
+ * which includes the secondary header and any additional data.  In cFS this is always nonzero
+ * in size, since all messages must at least have a secondary header.  CCSDS does not allow
+ * an encoding of a bare spacepacket with no data.  Because of this, a valid decode will always
+ * return a nonzero size, even for simple command messages that have no SB payload.
+ *
+ * @param[out] OutBufPtr Will be set to the resulting SB buffer
+ * @param[in]  MsgHdr    Message header (after any filtering/modifications have been applied)
+ * @param[in]  PayloadSize Size of input/encoded data
+ * @param[in]  PayloadPtr  Pointer to input/encoded data
+ * @returns Number of bytes processed from input/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_UnpackSbMsgPayload(CFE_SB_Buffer_t        **OutBufPtr,
+                                    const CFE_MSG_Message_t *MsgHdr,
+                                    size_t                   PayloadSize,
+                                    const void              *PayloadPtr);
+
+/*************************************************************** */
+/**
+ * @brief Packs the message metadata for sending in a network message
+ *
+ * Fills the output buffer with encoded data representing the message metadata
+ *
+ * @param[out] OutMsg    Pointer to hold output/encoded data
+ * @param[in]  OutSize   Maximum Size of output/encoded data
+ * @param[in]  InBuf     Pointer to native/decoded buffer
+ * @returns Number of bytes processed into output/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_PackAppMsgMetaData(void *OutMsg, size_t OutSize, const SBN_AppMsg_MetaData_t *InBuf);
+
+/*************************************************************** */
+/**
+ * @brief Packs the protocol version payload for sending in a network message
+ *
+ * Fills the output buffer with encoded data representing the version payload
+ *
+ * @param[out] OutMsg    Pointer to hold output/encoded data
+ * @param[in]  OutSize   Maximum Size of output/encoded data
+ * @param[in]  InputMsg  Pointer to native/decoded buffer
+ * @returns Number of bytes processed into output/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_PackVersionPayload(void *OutMsg, size_t OutSize, const SBN_AppMsg_Version_Payload_t *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Packs the subscription payload for sending in a network message
+ *
+ * Fills the output buffer with encoded data representing the subscription data
+ *
+ * @param[out] OutMsg    Pointer to hold output/encoded data
+ * @param[in]  OutSize   Maximum Size of output/encoded data
+ * @param[in]  InputMsg  Pointer to native/decoded buffer
+ * @returns Number of bytes processed into output/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_PackPeerSubPayload(void *OutMsg, size_t OutSize, const SBN_AppMsg_PeerSub_Payload_t *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Packs a software bus message header for sending in a network message
+ *
+ * Fills the output buffer with encoded data representing the header data
+ *
+ * @param[out] OutMsg    Pointer to hold output/encoded data
+ * @param[in]  OutSize   Maximum Size of output/encoded data
+ * @param[in]  InputMsg  Pointer to native/decoded buffer
+ * @returns Number of bytes processed into output/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Message_t *InputMsg);
+
+/*************************************************************** */
+/**
+ * @brief Packs a software bus message payload for sending in a network message
+ *
+ * Fills the output buffer with encoded data representing the message payload
+ *
+ * Two different versions of the Message header are passed in.  This is because the
+ * filtering may have modified the header, but encoding may need to reference the
+ * original (unmodified) header to determine the payload format.  These may be
+ * identical if there are no filters which change the message header.
+ *
+ * @note This may be a verbatim/pass-through if SBN is not aware of the payload format
+ *
+ * Also note that the "Payload" in this context is anything beyond the primary header,
+ * which includes the secondary header and any additional data.  In cFS this is always nonzero
+ * in size, since all messages must at least have a secondary header.  CCSDS does not allow
+ * an encoding of a bare spacepacket with no data.  Because of this, a valid decode will always
+ * return a nonzero size, even for simple command messages that have no SB payload.
+ *
+ * @param[out] PayloadPtr    Pointer to hold output/encoded data
+ * @param[in]  PayloadSize   Maximum Size of output/encoded data
+ * @param[in]  MsgHdr        Pointer to native/decoded message header (may have been modified by a filter)
+ * @param[in]  BufPtr        Pointer to native/decoded complete message (original unmodified from SB)
+ * @returns Number of bytes processed into output/encoded data
+ * @retval  0 if failure
+ */
+size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
+                                  size_t                   PayloadSize,
+                                  const CFE_MSG_Message_t *MsgHdr,
+                                  const CFE_SB_Buffer_t   *BufPtr);
+
 #endif

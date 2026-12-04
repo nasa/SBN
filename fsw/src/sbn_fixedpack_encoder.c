@@ -244,3 +244,256 @@ CFE_SB_Buffer_t *SBN_Codec_PackTlm(const SBN_TlmBase_t *MsgPtr)
 
     return SbBuffer;
 }
+
+/*
+ * ---------------------------------------
+ * Decodes the header from the incoming message
+ * In the fixed pack mode, its just a bitwise copy
+ * ---------------------------------------
+ */
+size_t SBN_Codec_UnpackSbMsgHeader(CFE_MSG_Message_t *OutBuf, size_t InputSize, const void *InputMsg)
+{
+    SBN_UnpackState_t Pack;
+
+    memset(OutBuf, 0, sizeof(*OutBuf));
+
+    SBN_Unpack_Init(&Pack, InputMsg, InputSize);
+    SBN_Unpack_Data(&Pack, OutBuf, sizeof(*OutBuf));
+
+    return SBN_Unpack_GetPosition(&Pack);
+}
+
+/*
+ * ---------------------------------------
+ * Encodes the header from the incoming message
+ * In the fixed pack mode, its just a bitwise copy
+ * ---------------------------------------
+ */
+size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Message_t *InputMsg)
+{
+    SBN_PackState_t Pack;
+
+    SBN_Pack_Init(&Pack, OutMsg, OutSize, false);
+    SBN_Pack_Data(&Pack, InputMsg, sizeof(*InputMsg));
+
+    return SBN_Pack_GetPosition(&Pack);
+}
+
+size_t SBN_Codec_UnpackVersionPayload(SBN_AppMsg_Version_Payload_t *OutBuf, size_t InputSize, const void *InputMsg)
+{
+    SBN_UnpackState_t Pack;
+
+    SBN_Unpack_Init(&Pack, InputMsg, InputSize);
+    SBN_Unpack_UInt8(&Pack, &OutBuf->Ver);
+
+    return SBN_Unpack_GetPosition(&Pack);
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in declaration for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+size_t SBN_Codec_PackVersionPayload(void *OutMsg, size_t OutSize, const SBN_AppMsg_Version_Payload_t *InputMsg)
+{
+    SBN_PackState_t Pack;
+
+    SBN_Pack_Init(&Pack, OutMsg, OutSize, false);
+    SBN_Pack_UInt8(&Pack, InputMsg->Ver);
+
+    return SBN_Pack_GetPosition(&Pack);
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in declaration for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+size_t SBN_Codec_PackPeerSubPayload(void *OutMsg, size_t OutSize, const SBN_AppMsg_PeerSub_Payload_t *InputMsg)
+{
+    const SBN_AppMsg_PeerSub_Entry_t *CurrEntry;
+    SBN_SubCnt_t                      SubCnt;
+    SBN_PackState_t                   Pack;
+
+    SBN_Pack_Init(&Pack, OutMsg, OutSize, false);
+    SBN_Pack_Data(&Pack, InputMsg->Info.VersionHash, sizeof(InputMsg->Info.VersionHash));
+    SBN_Pack_UInt16(&Pack, InputMsg->Info.SubCnt);
+
+    SubCnt    = InputMsg->Info.SubCnt;
+    CurrEntry = InputMsg->SubList;
+    while (SubCnt > 0 && Pack.Base.BufUsed < OutSize)
+    {
+        SBN_Pack_MsgID(&Pack, CurrEntry->MsgID);
+        SBN_Pack_Data(&Pack, &CurrEntry->QoS, sizeof(CurrEntry->QoS));
+
+        --SubCnt;
+        ++CurrEntry;
+    }
+
+    return SBN_Pack_GetPosition(&Pack);
+}
+
+size_t SBN_Codec_UnpackPeerSubPayload(SBN_AppMsg_PeerSub_Payload_t *OutBuf, size_t InputSize, const void *InputMsg)
+{
+    SBN_AppMsg_PeerSub_Entry_t *CurrEntry;
+    SBN_UnpackState_t           Pack;
+    SBN_SubCnt_t                SubCnt;
+
+    memset(OutBuf, 0, sizeof(*OutBuf));
+    SBN_Unpack_Init(&Pack, InputMsg, InputSize);
+    SBN_Unpack_Data(&Pack, OutBuf->Info.VersionHash, sizeof(OutBuf->Info.VersionHash));
+    SBN_Unpack_UInt16(&Pack, &OutBuf->Info.SubCnt);
+
+    /* limit the number of subs */
+    CurrEntry = OutBuf->SubList;
+    SubCnt    = OutBuf->Info.SubCnt;
+    if (SubCnt > SBN_MISSION_MAX_SUBS_PER_PEER)
+    {
+        SubCnt = SBN_MISSION_MAX_SUBS_PER_PEER;
+    }
+
+    while (SubCnt > 0 && Pack.Base.BufUsed < InputSize)
+    {
+        SBN_Unpack_MsgID(&Pack, &CurrEntry->MsgID);
+        SBN_Unpack_Data(&Pack, &CurrEntry->QoS, sizeof(CurrEntry->QoS));
+
+        --SubCnt;
+        ++CurrEntry;
+    }
+
+    return SBN_Unpack_GetPosition(&Pack);
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in declaration for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+size_t SBN_Codec_UnpackAppMsgMetaData(SBN_AppMsg_MetaData_t *OutBuf, size_t InputSize, const void *InputMsg)
+{
+    SBN_UnpackState_t Pack;
+    uint8             MsgTypeVal;
+
+    SBN_Unpack_Init(&Pack, InputMsg, InputSize);
+
+    MsgTypeVal = 0;
+    memset(OutBuf, 0, sizeof(*OutBuf));
+
+    SBN_Unpack_UInt32(&Pack, &OutBuf->MsgSz);
+
+    /* Note that the MsgType is an enum (int) but packed as a uint8 */
+    SBN_Unpack_UInt8(&Pack, &MsgTypeVal);
+    OutBuf->MsgType = MsgTypeVal;
+
+    SBN_Unpack_UInt32(&Pack, &OutBuf->ProcessorID);
+    SBN_Unpack_UInt32(&Pack, &OutBuf->SpacecraftID);
+
+    return SBN_Unpack_GetPosition(&Pack);
+}
+
+size_t SBN_Codec_PackAppMsgMetaData(void *OutMsg, size_t OutSize, const SBN_AppMsg_MetaData_t *InBuf)
+{
+    SBN_PackState_t Pack;
+
+    SBN_Pack_Init(&Pack, OutMsg, OutSize, false);
+
+    SBN_Pack_UInt32(&Pack, InBuf->MsgSz);
+    SBN_Pack_UInt8(&Pack, InBuf->MsgType);
+    SBN_Pack_UInt32(&Pack, InBuf->ProcessorID);
+    SBN_Pack_UInt32(&Pack, InBuf->SpacecraftID);
+
+    return SBN_Pack_GetPosition(&Pack);
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in declaration for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+size_t SBN_Codec_UnpackSbMsgPayload(CFE_SB_Buffer_t        **OutBufPtr,
+                                    const CFE_MSG_Message_t *MsgHdr,
+                                    size_t                   PayloadSize,
+                                    const void              *PayloadPtr)
+{
+    CFE_SB_Buffer_t *SbBufPtr;
+    CFE_MSG_Size_t   FullMsgSize;
+    size_t           UnpackSz;
+
+    CFE_MSG_GetSize(MsgHdr, &FullMsgSize);
+    if (FullMsgSize <= sizeof(*MsgHdr))
+    {
+        SbBufPtr = NULL;
+    }
+    else
+    {
+        SbBufPtr = CFE_SB_AllocateMessageBuffer(FullMsgSize);
+    }
+
+    if (SbBufPtr == NULL)
+    {
+        UnpackSz = 0;
+    }
+    else
+    {
+        UnpackSz = FullMsgSize - sizeof(*MsgHdr);
+
+        if (UnpackSz <= PayloadSize)
+        {
+            /* copy the pre-decoded header into the buffer verbatim */
+            memcpy(&SbBufPtr->Msg, MsgHdr, sizeof(*MsgHdr));
+
+            /* copy the payload into the buffer verbatim */
+            memcpy(&SbBufPtr->RawData[sizeof(*MsgHdr)], PayloadPtr, UnpackSz);
+        }
+        else
+        {
+            UnpackSz = 0;
+        }
+    }
+
+    *OutBufPtr = SbBufPtr;
+
+    return UnpackSz;
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in declaration for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
+                                  size_t                   PayloadSize,
+                                  const CFE_MSG_Message_t *MsgHdr,
+                                  const CFE_SB_Buffer_t   *BufPtr)
+{
+    CFE_MSG_Size_t FullMsgSize;
+    size_t         PackSz;
+
+    CFE_MSG_GetSize(MsgHdr, &FullMsgSize);
+
+    if (FullMsgSize <= sizeof(*MsgHdr))
+    {
+        PackSz = 0;
+    }
+    else
+    {
+        PackSz = FullMsgSize - sizeof(*MsgHdr);
+
+        if (PackSz <= PayloadSize)
+        {
+            /* copy the payload into the buffer verbatim */
+            memcpy(PayloadPtr, &BufPtr->RawData[sizeof(*MsgHdr)], PackSz);
+        }
+        else
+        {
+            PackSz = 0;
+        }
+    }
+
+    return PackSz;
+}

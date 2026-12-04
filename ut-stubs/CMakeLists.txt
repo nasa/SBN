@@ -21,6 +21,7 @@ add_library(ut_sbn_stubs STATIC
     sbn_connection_handlers.c
     sbn_connection_stubs.c
     sbn_dispatch_stubs.c
+    sbn_encode_handlers.c
     sbn_encode_stubs.c
     sbn_filter_stubs.c
     sbn_global_appdata_stub.c
