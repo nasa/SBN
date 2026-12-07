@@ -55,13 +55,12 @@ void SBN_PackMsg(void             *SBNBuf,
                  SBN_MsgType_t     MsgType,
                  SBN_ProcessorID_t ProcessorID,
                  SBN_ProcessorID_t SpacecraftID,
-                 void             *Msg)
+                 SBN_BufferDesc_t *BufD)
 {
     size_t                PackSz;
     uint8                *OutputBuf;
     size_t                FullMsgSz;
     SBN_AppMsg_MetaData_t MetaData;
-    SBN_BufferDesc_t     *BufD = Msg;
 
     FullMsgSz = MsgSz + SBN_PACKED_HDR_SZ;
 
@@ -135,13 +134,12 @@ bool SBN_UnpackMsg(void               *SBNBuf,
                    SBN_MsgType_t      *MsgTypePtr,
                    SBN_ProcessorID_t  *ProcessorIDPtr,
                    SBN_SpacecraftID_t *SpacecraftIDPtr,
-                   void               *Msg)
+                   SBN_BufferDesc_t   *BufD)
 {
     const uint8          *InputBuf;
     size_t                InputSz;
     size_t                UnpackSz;
     SBN_AppMsg_MetaData_t MetaData;
-    SBN_BufferDesc_t     *BufD = Msg;
 
     if (SBNBuf == NULL && BufD != NULL)
     {
