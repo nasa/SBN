@@ -10,7 +10,10 @@
 
 # The list of header files that control the app configuration
 set(SBN_PLATFORM_CONFIG_FILE_LIST
+   sbn_internal_cfg_values.h
    sbn_msgids.h
+   sbn_msgid_values.h
+   sbn_platform_cfg.h
 )
 
 generate_configfile_set(${SBN_PLATFORM_CONFIG_FILE_LIST})

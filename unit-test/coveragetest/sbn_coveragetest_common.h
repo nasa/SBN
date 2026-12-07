@@ -39,16 +39,11 @@
 #include "sbn_app.h"
 #include "sbn_types.h"
 #include "sbn_interfaces.h"
+#include "sbn_module_bindings.h"
 
-/*
- * Macro to call a function and check its int32 return code
- */
-#define UT_TEST_FUNCTION_RC(func, exp)                                                                \
-    {                                                                                                 \
-        int32 rcexp = exp;                                                                            \
-        int32 rcact = func;                                                                           \
-        UtAssert_True(rcact == rcexp, "%s (%ld) == %s (%ld)", #func, (long)rcact, #exp, (long)rcexp); \
-    }
+#define SBN_UT_PEER_PROCESSOR_ID  102
+#define SBN_UT_LOCAL_PROCESSOR_ID 201
+#define SBN_UT_SPACECRAFT_ID      5678
 
 /*
  * Macro to add a test case to the list of tests to execute
@@ -74,6 +69,13 @@ typedef struct
     const char *ExpectedText;
 } UT_CheckEvent_t;
 
+extern struct SBN_ModuleBindingEntry UT_SBN_MODULE_BINDINGS[SBN_MISSION_MAX_MOD_CNT];
+
+void UT_SBN_AddProtoConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, const char *Proto);
+void UT_SBN_AddFilterConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, const char *Filt);
+void UT_SBN_AddPeerConfEntry(SBN_ConfTbl_t *Tbl, uint8 Pos, uint8 Net, const char *Proto, const char *Filt);
+void UT_SBN_SetupModuleBinding(const char *Name, void *IfOps);
+
 /*
  * A hook function to check for a specific event. If the passed event ID and text (if ExpectedText
  * is defined) match those configured, the MatchCount is incremented.
@@ -93,15 +95,15 @@ extern UT_CheckEvent_t EventTest;
  */
 void UT_CheckEvent_Setup(uint16 ExpectedEvent, const char *ExpectedText);
 
-SBN_Status_t ProtoInitModule_Nominal(int ProtoVersion, CFE_EVS_EventID_t BaseEID, SBN_ProtocolOutlet_t *Outlet);
+SBN_Status_t ProtoInitModule_Nominal(int ProtoVersion, SBN_EventID_t BaseEID, SBN_ProtocolOutlet_t *Outlet);
 SBN_Status_t InitNet_Nominal(SBN_NetInterface_t *Net);
 SBN_Status_t LoadNet_Nominal(SBN_NetInterface_t *Net, const char *Address);
 SBN_Status_t InitPeer_Nominal(SBN_PeerInterface_t *Peer);
 SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net,
                                  SBN_MsgType_t      *MsgTypePtr,
                                  SBN_MsgSz_t        *MsgSzPtr,
-                                 CFE_ProcessorID_t  *ProcessorIDPtr,
-                                 CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                 SBN_ProcessorID_t  *ProcessorIDPtr,
+                                 SBN_SpacecraftID_t *SpacecraftIDPtr,
                                  void               *PayloadBuffer);
 SBN_Status_t LoadPeer_Nominal(SBN_PeerInterface_t *Peer, const char *Address);
 SBN_Status_t UnloadNet_Nominal(SBN_NetInterface_t *Net);
@@ -109,15 +111,17 @@ SBN_Status_t UnloadPeer_Nominal(SBN_PeerInterface_t *Net);
 SBN_Status_t PollPeer_Nominal(SBN_PeerInterface_t *Peer);
 SBN_Status_t Send_Nominal(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
 SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
-SBN_Status_t FilterInitModule_Nominal(int FilterVersion, CFE_EVS_EventID_t BaseEID);
+SBN_Status_t FilterInitModule_Nominal(int FilterVersion, SBN_EventID_t BaseEID);
 
 extern SBN_IfOps_t           *IfOpsPtr;
 extern SBN_FilterInterface_t *FilterInterfacePtr;
 extern SBN_ConfTbl_t         *NominalTblPtr;
-extern CFE_ProcessorID_t      ProcessorID;
-extern CFE_SpacecraftID_t     SpacecraftID;
+extern SBN_ProcessorID_t      ProcessorID;
+extern SBN_SpacecraftID_t     SpacecraftID;
 extern SBN_NetInterface_t    *NetPtr;
 extern SBN_PeerInterface_t   *PeerPtr;
+extern SBN_NetRecord_t       *NetRec;
+extern SBN_PeerRecord_t      *PeerRec;
 
 #define START() START_fn(__func__, __LINE__)
 void START_fn(const char *func, int line);

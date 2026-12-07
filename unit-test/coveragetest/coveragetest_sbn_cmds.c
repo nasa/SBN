@@ -18,596 +18,420 @@
 
 #include "sbn_coveragetest_common.h"
 #include "sbn_app.h"
-#include "cfe_msgids.h"
-#include "cfe_sb_eventids.h"
-#include "sbn_pack.h"
+#include "sbn_encode.h"
+#include "sbn_dispatch.h"
 
-uint8 Buffer[1024];
+union
+{
+    CFE_SB_Buffer_t         Buf;
+    CFE_MSG_CommandHeader_t CommandHeader;
 
-CFE_MSG_Message_t *CmdPktPtr = (CFE_MSG_Message_t *)Buffer;
+    SBN_NoopCmd_t           NoopCmd;
+    SBN_SendHkCmd_t         SendHkCmd;
+    SBN_SendHkNetCmd_t      SendHkNetCmd;
+    SBN_SendHkPeerCmd_t     SendHkPeerCmd;
+    SBN_SendHkPeerSubsCmd_t SendHkPeerSubsCmd;
+    SBN_SendHkMySubsCmd_t   SendHkMySubsCmd;
+    SBN_ResetCmd_t          ResetCmd;
+    SBN_ResetPeerCmd_t      ResetPeerCmd;
+    SBN_WakeupCmd_t         WakeupCmd;
+    SBN_ReloadTblCmd_t      ReloadTblCmd;
+
+} Buffer;
+
+union
+{
+    SBN_HKTlm_t         HkTlm;
+    SBN_HkNetTlm_t      HkNetTlm;
+    SBN_HkPeerSubsTlm_t HkPeerSubsTlm;
+    SBN_HkMySubsTlm_t   HkMySubsTlm;
+} SBN_UT_TlmBuf;
+
+CFE_MSG_Message_t *CmdPktPtr = &Buffer.Buf.Msg;
 CFE_MSG_Size_t     MsgSz     = sizeof(CFE_MSG_CommandHeader_t);
-CFE_SB_MsgId_t     MsgId     = { .Value = SBN_CMD_MID };
 CFE_MSG_FcnCode_t  FcnCode   = SBN_NOOP_CC;
 
-#define MSGINIT()                                                                   \
-    CFE_MSG_Init(CmdPktPtr, MsgId, MsgSz);                                          \
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), &MsgId, sizeof(MsgId), false);       \
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);        \
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), &FcnCode, sizeof(FcnCode), false); \
+void SBN_UT_MsgInitHelper(void)
+{
+    CFE_SB_MsgId_t MsgId = CFE_SB_ValueToMsgId(SBN_CMD_MID);
+
+    CFE_MSG_Init(CmdPktPtr, MsgId, MsgSz);
+    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), &MsgId, sizeof(MsgId), true);
+    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), &FcnCode, sizeof(FcnCode), false);
+    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), &FcnCode, sizeof(FcnCode), false);
+}
 
-static void NOOP_MsgLenErr(void)
+void Test_SBN_NOOP_Nominal(void)
 {
     START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "invalid no-op command");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    MsgSz   = -1;
-    FcnCode = SBN_NOOP_CC;
-    MSGINIT();
-
-    UT_SetDeferredRetcode(UT_KEY(CFE_MSG_GetSize), 1, -1);
-
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(1);
-} /* end NOOP_MsgLenErr() */
-
-static void NOOP_Nominal(void)
-{
-    START();
-    UT_ResetState(0);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "no-op command");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
+    MsgSz   = sizeof(SBN_NoopCmd_t);
     FcnCode = SBN_NOOP_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_NoopCmd(&Buffer.NoopCmd);
 
     EVENT_CNT(1);
 } /* end NOOP_Nominal() */
 
-static void HKNet_MsgLenErr(void)
+void Test_SBN_HKNet_NetIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk command, net=");
+    UT_ResetState(UT_KEY(SBN_LocateNetRecordByExtIdx));
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx ");
 
-    MsgSz   = -1;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.SendHkNetCmd.Payload.NetIdx = 255;
+
+    MsgSz   = sizeof(SBN_SendHkNetCmd_t);
     FcnCode = SBN_HK_NET_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HKNet_MsgLenErr() */
-
-static void HKNet_NetIdErr(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx (");
-
-    memset(Buffer, 0, sizeof(Buffer));
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 255;
-    *Ptr       = 0;
-
-    MsgSz   = SBN_CMD_NET_LEN;
-    FcnCode = SBN_HK_NET_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkNetCmd(&Buffer.SendHkNetCmd);
 
     EVENT_CNT(1);
 } /* end HKNet_NetIdErr() */
 
-static void HKNet_Nominal(void)
+void Test_SBN_HKNet_Nominal(void)
 {
     START();
-    UT_ResetState(0);
+
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "hk command, net=");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = SBN_CMD_NET_LEN;
+    MsgSz   = sizeof(SBN_SendHkNetCmd_t);
     FcnCode = SBN_HK_NET_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkNetCmd(&Buffer.SendHkNetCmd);
 
     EVENT_CNT(1);
+
+    /* Case where no buffer is available */
+    UT_ResetState(UT_KEY(SBN_Codec_GetTlmBuffer));
+    SBN_SendHkNetCmd(&Buffer.SendHkNetCmd);
+
 } /* end HKNet_Nominal() */
 
-static void HKPeer_MsgLenErr(void)
+void Test_SBN_HKPeer_NetIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk command, net=");
+    UT_ResetState(UT_KEY(SBN_LocateNetRecordByExtIdx));
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx ");
 
-    MsgSz   = -1;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.SendHkNetCmd.Payload.NetIdx = 255;
+
+    MsgSz   = sizeof(SBN_SendHkPeerCmd_t);
     FcnCode = SBN_HK_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HKPeer_MsgLenErr() */
-
-static void HKPeer_NetIdErr(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx (");
-
-    memset(Buffer, 0, sizeof(Buffer));
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 255;
-    *Ptr       = 0;
-
-    MsgSz   = SBN_CMD_PEER_LEN;
-    FcnCode = SBN_HK_PEER_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerCmd(&Buffer.SendHkPeerCmd);
 
     EVENT_CNT(1);
 } /* end HKPeer_NetIdErr() */
 
-static void HKPeer_PeerIdErr(void)
+void Test_SBN_HKPeer_PeerIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid PeerIdx (");
+    UT_ResetState(UT_KEY(SBN_LocatePeerRecordInNet));
 
-    memset(Buffer, 0, sizeof(Buffer));
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 0;
-    *Ptr++     = 255;
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid PeerIdx ");
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.SendHkPeerCmd.Payload.PeerIdx = 255;
+
+    MsgSz   = sizeof(SBN_SendHkPeerCmd_t);
     FcnCode = SBN_HK_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerCmd(&Buffer.SendHkPeerCmd);
 
     EVENT_CNT(1);
 } /* end HKPeer_PeerIdErr() */
 
-static void HKPeer_Nominal(void)
+void Test_SBN_HKPeer_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk command, net=");
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "hk peer command, net=");
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    memset(&Buffer, 0, sizeof(Buffer));
+
+    MsgSz   = sizeof(SBN_SendHkPeerCmd_t);
     FcnCode = SBN_HK_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerCmd(&Buffer.SendHkPeerCmd);
 
     EVENT_CNT(1);
+
+    /* Case where no buffer is available */
+    UT_ResetState(UT_KEY(SBN_Codec_GetTlmBuffer));
+    SBN_SendHkPeerCmd(&Buffer.SendHkPeerCmd);
+
 } /* end HKPeer_Nominal() */
 
-static void HKPeerSubs_MsgLenErr(void)
+void Test_SBN_HKPeerSubs_NetIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk subs command, net=");
+    UT_ResetState(UT_KEY(SBN_LocateNetRecordByExtIdx));
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx ");
 
-    MsgSz   = -1;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.SendHkPeerSubsCmd.Payload.NetIdx = 255;
+
+    MsgSz   = sizeof(SBN_SendHkPeerSubsCmd_t);
     FcnCode = SBN_HK_PEERSUBS_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HKPeerSubs_MsgLenErr() */
-
-static void HKPeerSubs_NetIdErr(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx (");
-
-    memset(Buffer, 0, sizeof(Buffer));
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 255;
-    *Ptr++     = 0;
-
-    MsgSz   = SBN_CMD_PEER_LEN;
-    FcnCode = SBN_HK_PEERSUBS_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerSubsCmd(&Buffer.SendHkPeerSubsCmd);
 
     EVENT_CNT(1);
 } /* end HKPeerSubs_NetIdErr() */
 
-static void HKPeerSubs_PeerIdErr(void)
+void Test_SBN_HKPeerSubs_PeerIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid PeerIdx (");
+    UT_ResetState(UT_KEY(SBN_LocatePeerRecordInNet));
 
-    memset(Buffer, 0, sizeof(Buffer));
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 0;
-    *Ptr++     = 255;
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid PeerIdx ");
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.SendHkPeerSubsCmd.Payload.PeerIdx = 255;
+
+    MsgSz   = sizeof(SBN_SendHkPeerSubsCmd_t);
     FcnCode = SBN_HK_PEERSUBS_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerSubsCmd(&Buffer.SendHkPeerSubsCmd);
 
     EVENT_CNT(1);
 } /* end HKPeerSubs_PeerIdErr() */
 
-static void HKPeerSubs_Nominal(void)
+void Test_SBN_HKPeerSubs_Nominal(void)
 {
     START();
-    UT_ResetState(0);
+
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "hk subs command, net=");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    PeerPtr->SubCnt = 1;
+    PeerPtr->SubSet.SubCnt = 1;
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    MsgSz   = sizeof(SBN_SendHkPeerSubsCmd_t);
     FcnCode = SBN_HK_PEERSUBS_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkPeerSubsCmd(&Buffer.SendHkPeerSubsCmd);
 
     EVENT_CNT(1);
 } /* end HKPeerSubs_Nominal() */
 
-static void HKMySubs_MsgLenErr(void)
+void Test_SBN_HKMySubs_Nominal(void)
 {
     START();
-    UT_ResetState(0);
+
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "hk subs command");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = -1;
+    SBN_AppData.SubSet.SubCnt = 1;
+
+    MsgSz   = sizeof(SBN_SendHkMySubsCmd_t);
     FcnCode = SBN_HK_MYSUBS_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HKMySubs_MsgLenErr() */
-
-static void HKMySubs_Nominal(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk subs command");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    SBN_AppData.SubCnt = 1;
-
-    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
-    FcnCode = SBN_HK_MYSUBS_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkMySubsCmd(&Buffer.SendHkMySubsCmd);
 
     EVENT_CNT(1);
+
+    /* Case where no buffer is available */
+    UT_ResetState(UT_KEY(SBN_Codec_GetTlmBuffer));
+    SBN_SendHkMySubsCmd(&Buffer.SendHkMySubsCmd);
+
 } /* end HKMySubs_Nominal() */
 
-static void HKReset_MsgLenErr(void)
+void Test_SBN_HKReset_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "reset command");
 
-    memset(Buffer, 0, sizeof(Buffer));
-
-    MsgSz   = -1;
-    FcnCode = SBN_HK_RESET_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HKReset_MsgLenErr() */
-
-static void HKReset_Nominal(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "reset command");
-
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
     MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
     FcnCode = SBN_HK_RESET_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_ResetCmd(&Buffer.ResetCmd);
 
     EVENT_CNT(1);
 } /* end HKReset_Nominal() */
 
-static void HKResetPeer_MsgLenErr(void)
+void Test_SBN_HKResetPeer_NetIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "invalid message length (Name=");
+    UT_ResetState(UT_KEY(SBN_LocateNetRecordByExtIdx));
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid NetIdx ");
 
-    MsgSz   = -1;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.ResetPeerCmd.Payload.NetIdx = 255;
+
+    MsgSz   = sizeof(SBN_ResetPeerCmd_t);
     FcnCode = SBN_HK_RESET_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(1);
-} /* end HKResetPeer_MsgLenErr() */
-
-static void HKResetPeer_NetIdErr(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "invalid net idx ");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 255;
-
-    MsgSz   = SBN_CMD_PEER_LEN;
-    FcnCode = SBN_HK_RESET_PEER_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_ResetPeerCmd(&Buffer.ResetPeerCmd);
 
     EVENT_CNT(1);
 } /* end HKResetPeer_NetIdErr() */
 
-static void HKResetPeer_PeerIdErr(void)
+void Test_SBN_HKResetPeer_PeerIdErr(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "invalid peer idx ");
+    UT_ResetState(UT_KEY(SBN_LocatePeerRecordInNet));
 
-    memset(Buffer, 0, sizeof(Buffer));
+    UT_CheckEvent_Setup(SBN_CMD_EID, "Invalid PeerIdx ");
 
-    uint8 *Ptr = Buffer + sizeof(CFE_MSG_CommandHeader_t);
-    *Ptr++     = 0;
-    *Ptr++     = 255;
+    memset(&Buffer, 0, sizeof(Buffer));
+    Buffer.ResetPeerCmd.Payload.PeerIdx = 255;
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    MsgSz   = sizeof(SBN_ResetPeerCmd_t);
     FcnCode = SBN_HK_RESET_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_ResetPeerCmd(&Buffer.ResetPeerCmd);
 
     EVENT_CNT(1);
 } /* end HKResetPeer_PeerIdErr() */
 
-static void HKResetPeer_Nominal(void)
+void Test_SBN_HKResetPeer_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "hk reset peer command (NetIdx=");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = SBN_CMD_PEER_LEN;
+    MsgSz   = sizeof(SBN_ResetPeerCmd_t);
     FcnCode = SBN_HK_RESET_PEER_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_ResetPeerCmd(&Buffer.ResetPeerCmd);
 
     EVENT_CNT(1);
 } /* end HKResetPeer_Nominal() */
 
-static void SCH_Nominal(void)
+void Test_SBN_SCH_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "wakeup");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
+    MsgSz   = sizeof(SBN_WakeupCmd_t);
     FcnCode = SBN_SCH_WAKEUP_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_WakeupCmd(&Buffer.WakeupCmd);
 
     EVENT_CNT(1);
 } /* end SCH_Nominal() */
 
-static void TBL_MsgLenErr(void)
+void Test_SBN_TBL_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "reload tbl command");
 
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
-    MsgSz   = -1;
+    MsgSz   = sizeof(SBN_ReloadTblCmd_t);
     FcnCode = SBN_TBL_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end TBL_MsgLenErr() */
-
-static void TBL_Nominal(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "reload tbl command");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
-    FcnCode = SBN_TBL_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_ReloadTblCmd(&Buffer.ReloadTblCmd);
 
     EVENT_CNT(1);
 } /* end TBL_Nominal() */
 
-static void CC_Err(void)
+void Test_SBN_HK_Nominal(void)
 {
     START();
-    UT_ResetState(0);
 
-    UT_CheckEvent_Setup(SBN_CMD_EID, "invalid command code (ID=0x");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
-    FcnCode = SBN_TBL_CC + 10;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(1);
-} /* end CC_Err() */
-
-static void HK_MsgLenErr(void)
-{
-    START();
-    UT_ResetState(0);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
 
     UT_CheckEvent_Setup(SBN_CMD_EID, "hk command");
 
-    memset(Buffer, 0, sizeof(Buffer));
-
-    MsgSz   = -1;
-    FcnCode = SBN_HK_CC;
-    MSGINIT();
-
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HK_MsgLenErr() */
-
-static void HK_MsgLenErr2(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk command");
-
-    memset(Buffer, 0, sizeof(Buffer));
-
-    FcnCode = SBN_HK_CC;
-    MsgSz   = 0; /* force an invalid size, should be skipped */
-    MSGINIT();
-
-    CFE_MSG_Message_t *CmdPktPtr2 = (CFE_MSG_Message_t *)Buffer;
-    CFE_MSG_Size_t     MsgSz2     = sizeof(CFE_MSG_CommandHeader_t);
-
-    CFE_MSG_Init(CmdPktPtr2, MsgId, MsgSz2);
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetMsgId), &MsgId, sizeof(MsgId), false);
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz2, sizeof(MsgSz2), false);
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), &FcnCode, sizeof(FcnCode), false);
-    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetFcnCode), &FcnCode, sizeof(FcnCode), false);
-
-    SBN_HandleCommand(CmdPktPtr);
-
-    EVENT_CNT(0);
-} /* end HK_MsgLenErr2() */
-
-static void HK_Nominal(void)
-{
-    START();
-    UT_ResetState(0);
-
-    UT_CheckEvent_Setup(SBN_CMD_EID, "hk command");
-
-    memset(Buffer, 0, sizeof(Buffer));
+    memset(&Buffer, 0, sizeof(Buffer));
 
     MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
     FcnCode = SBN_HK_CC;
-    MSGINIT();
+    SBN_UT_MsgInitHelper();
 
-    SBN_HandleCommand(CmdPktPtr);
+    SBN_SendHkCmd(&Buffer.SendHkCmd);
 
     EVENT_CNT(1);
+
+    UT_ResetState(UT_KEY(SBN_Codec_GetTlmBuffer));
+    SBN_SendHkCmd(&Buffer.SendHkCmd);
+    EVENT_CNT(2);
 } /* end HK_Nominal() */
 
-static void Test_SBN_Cmds(void)
+void Test_SBN_TransmitBuffer_Err(void)
 {
-    NOOP_MsgLenErr();
-    NOOP_Nominal();
-    HKNet_MsgLenErr();
-    HKNet_NetIdErr();
-    HKNet_Nominal();
-    HKPeer_MsgLenErr();
-    HKPeer_NetIdErr();
-    HKPeer_PeerIdErr();
-    HKPeer_Nominal();
-    HKPeerSubs_MsgLenErr();
-    HKPeerSubs_NetIdErr();
-    HKPeerSubs_PeerIdErr();
-    HKPeerSubs_Nominal();
-    HKMySubs_MsgLenErr();
-    HKMySubs_Nominal();
-    HKReset_MsgLenErr();
-    HKReset_Nominal();
-    HKResetPeer_MsgLenErr();
-    HKResetPeer_NetIdErr();
-    HKResetPeer_PeerIdErr();
-    HKResetPeer_Nominal();
-    SCH_Nominal();
-    TBL_MsgLenErr();
-    TBL_Nominal();
-    HK_MsgLenErr();
-    HK_MsgLenErr2();
-    HK_Nominal();
-    CC_Err();
-} /* end Test_SBN_SendNetMsg() */
+    START();
+
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_GetTlmBuffer), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), (UT_IntReturn_t)&SBN_UT_TlmBuf);
+    UT_SetDefaultReturnValue(UT_KEY(CFE_SB_TransmitBuffer), CFE_SB_BUFFER_INVALID);
+
+    memset(&Buffer, 0, sizeof(Buffer));
+
+    MsgSz   = sizeof(CFE_MSG_CommandHeader_t);
+    FcnCode = SBN_HK_CC;
+    SBN_UT_MsgInitHelper();
+
+    SBN_SendHkCmd(&Buffer.SendHkCmd);
+    UtAssert_STUB_COUNT(SBN_Codec_ReleaseTlmBuffer, 1);
+
+    /* Same idea buf fail on the codec part */
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Codec_PackTlm), 0);
+    SBN_SendHkCmd(&Buffer.SendHkCmd);
+    UtAssert_STUB_COUNT(SBN_Codec_ReleaseTlmBuffer, 2);
+}
 
 void UT_Setup(void)
 {
@@ -619,5 +443,22 @@ void UT_TearDown(void)
 
 void UtTest_Setup(void)
 {
-    ADD_TEST(SBN_Cmds);
+    ADD_TEST(SBN_NOOP_Nominal);
+    ADD_TEST(SBN_HKNet_NetIdErr);
+    ADD_TEST(SBN_HKNet_Nominal);
+    ADD_TEST(SBN_HKPeer_NetIdErr);
+    ADD_TEST(SBN_HKPeer_PeerIdErr);
+    ADD_TEST(SBN_HKPeer_Nominal);
+    ADD_TEST(SBN_HKPeerSubs_NetIdErr);
+    ADD_TEST(SBN_HKPeerSubs_PeerIdErr);
+    ADD_TEST(SBN_HKPeerSubs_Nominal);
+    ADD_TEST(SBN_HKMySubs_Nominal);
+    ADD_TEST(SBN_HKReset_Nominal);
+    ADD_TEST(SBN_HKResetPeer_NetIdErr);
+    ADD_TEST(SBN_HKResetPeer_PeerIdErr);
+    ADD_TEST(SBN_HKResetPeer_Nominal);
+    ADD_TEST(SBN_SCH_Nominal);
+    ADD_TEST(SBN_TBL_Nominal);
+    ADD_TEST(SBN_HK_Nominal);
+    ADD_TEST(SBN_TransmitBuffer_Err);
 }
