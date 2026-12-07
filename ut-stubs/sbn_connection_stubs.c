@@ -25,6 +25,9 @@
 #include "sbn_connection.h"
 #include "utgenstub.h"
 
+void UT_DefaultHandler_SBN_Connection_HandleConnect(void *, UT_EntryKey_t, const UT_StubContext_t *);
+void UT_DefaultHandler_SBN_Connection_HandleDisconnect(void *, UT_EntryKey_t, const UT_StubContext_t *);
+
 /*
  * ----------------------------------------------------
  * Generated stub function for SBN_Connection_CheckPeer()
@@ -53,7 +56,7 @@ SBN_Status_t SBN_Connection_HandleConnect(SBN_PeerInterface_t *Peer)
 
     UT_GenStub_AddParam(SBN_Connection_HandleConnect, SBN_PeerInterface_t *, Peer);
 
-    UT_GenStub_Execute(SBN_Connection_HandleConnect, Basic, NULL);
+    UT_GenStub_Execute(SBN_Connection_HandleConnect, Basic, UT_DefaultHandler_SBN_Connection_HandleConnect);
 
     return UT_GenStub_GetReturnValue(SBN_Connection_HandleConnect, SBN_Status_t);
 }
@@ -69,7 +72,7 @@ SBN_Status_t SBN_Connection_HandleDisconnect(SBN_PeerInterface_t *Peer)
 
     UT_GenStub_AddParam(SBN_Connection_HandleDisconnect, SBN_PeerInterface_t *, Peer);
 
-    UT_GenStub_Execute(SBN_Connection_HandleDisconnect, Basic, NULL);
+    UT_GenStub_Execute(SBN_Connection_HandleDisconnect, Basic, UT_DefaultHandler_SBN_Connection_HandleDisconnect);
 
     return UT_GenStub_GetReturnValue(SBN_Connection_HandleDisconnect, SBN_Status_t);
 }

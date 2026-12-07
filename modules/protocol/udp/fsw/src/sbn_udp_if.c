@@ -124,7 +124,8 @@ static SBN_Status_t ConfAddr(OS_SockAddr_t *Addr, const char *Address)
 
     char *ValidatePtr = NULL;
     long  Port        = strtol(Colon + 1, &ValidatePtr, 0);
-    if (!ValidatePtr || ValidatePtr == Colon + 1)
+    /* NOTE: per the strtol definition, there is no way that it outputs NULL for ValidatePtr */
+    if (ValidatePtr == Colon + 1)
     {
         EVSSendErr(SBN_UDP_CONFIG_EID, "invalid port (Address=%s)", Address);
         return SBN_ERROR;

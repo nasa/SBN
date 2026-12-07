@@ -30,4 +30,6 @@ typedef struct SBN_Unpack_Buf
     uint8              MsgBuf[256]; /* TODO: use a defined buffer size? */
 } SBN_Unpack_Buf_t;
 
+extern const SBN_ProtocolOutlet_t UT_SBN_ProtocolOutlet_STUB;
+
 #endif /* _sbn_stubs_h_ */
