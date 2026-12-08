@@ -463,7 +463,7 @@ typedef struct
      * @param[in] MsgType The type of the Msg (app, sub/unsub, heartbeat, announce).
      * @param[in] ProcessorID The Processor ID of the sender (should be CFE_CPU_ID)
      * @param[in] SpacecraftID The Spacecraft ID of the sender
-     * @param[in] Msg The SBN message payload (CCSDS message, sub/unsub)
+     * @param[inout] BufD The buffer to use for network data
      *
      * @sa UnpackMsg
      */
@@ -472,7 +472,7 @@ typedef struct
                     SBN_MsgType_t      MsgType,
                     SBN_ProcessorID_t  ProcessorID,
                     SBN_SpacecraftID_t SpacecraftID,
-                    void              *Msg);
+                    SBN_BufferDesc_t  *BufD);
 
     /**
      * @brief Used by modules to unpack messages received.
@@ -482,8 +482,7 @@ typedef struct
      * @param[out] MsgTypePtr The type of the Msg (app, sub/unsub, heartbeat, announce).
      * @param[out] ProcessorIDPtr The Processor ID of the sender (should be CFE_CPU_ID)
      * @param[out] SpacecraftIDPtr The Spacecraft ID of the sender
-     * @param[out] Msg The SBN message payload (CCSDS message, sub/unsub, ensure it is at least
-     * CFE_MISSION_SB_MAX_SB_MSG_SIZE)
+     * @param[inout] BufD The buffer to use for network data
      * @return TRUE if we were unable to unpack/verify the message.
      *
      * @sa PackMsg
@@ -493,7 +492,7 @@ typedef struct
                       SBN_MsgType_t      *MsgTypePtr,
                       SBN_ProcessorID_t  *ProcessorIDPtr,
                       SBN_SpacecraftID_t *SpacecraftIDPtr,
-                      void               *Msg);
+                      SBN_BufferDesc_t   *BufD);
 
     /**
      * Called by backend modules to signal that the connection has been

@@ -182,14 +182,14 @@ void SBN_PackMsg(void              *SBNBuf,
                  SBN_MsgType_t      MsgType,
                  SBN_ProcessorID_t  ProcessorID,
                  SBN_SpacecraftID_t SpacecraftID,
-                 void              *Msg)
+                 SBN_BufferDesc_t  *BufD)
 {
     UT_GenStub_AddParam(SBN_PackMsg, void *, SBNBuf);
     UT_GenStub_AddParam(SBN_PackMsg, SBN_MsgSz_t, MsgSz);
     UT_GenStub_AddParam(SBN_PackMsg, SBN_MsgType_t, MsgType);
     UT_GenStub_AddParam(SBN_PackMsg, SBN_ProcessorID_t, ProcessorID);
     UT_GenStub_AddParam(SBN_PackMsg, SBN_SpacecraftID_t, SpacecraftID);
-    UT_GenStub_AddParam(SBN_PackMsg, void *, Msg);
+    UT_GenStub_AddParam(SBN_PackMsg, SBN_BufferDesc_t *, BufD);
 
     UT_GenStub_Execute(SBN_PackMsg, Basic, NULL);
 }
@@ -237,7 +237,7 @@ bool SBN_UnpackMsg(void               *SBNBuf,
                    SBN_MsgType_t      *MsgTypePtr,
                    SBN_ProcessorID_t  *ProcessorIDPtr,
                    SBN_SpacecraftID_t *SpacecraftIDPtr,
-                   void               *Msg)
+                   SBN_BufferDesc_t   *BufD)
 {
     UT_GenStub_SetupReturnBuffer(SBN_UnpackMsg, bool);
 
@@ -246,7 +246,7 @@ bool SBN_UnpackMsg(void               *SBNBuf,
     UT_GenStub_AddParam(SBN_UnpackMsg, SBN_MsgType_t *, MsgTypePtr);
     UT_GenStub_AddParam(SBN_UnpackMsg, SBN_ProcessorID_t *, ProcessorIDPtr);
     UT_GenStub_AddParam(SBN_UnpackMsg, SBN_SpacecraftID_t *, SpacecraftIDPtr);
-    UT_GenStub_AddParam(SBN_UnpackMsg, void *, Msg);
+    UT_GenStub_AddParam(SBN_UnpackMsg, SBN_BufferDesc_t *, BufD);
 
     UT_GenStub_Execute(SBN_UnpackMsg, Basic, UT_DefaultHandler_SBN_UnpackMsg);
 
