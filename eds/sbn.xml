@@ -37,25 +37,25 @@
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
       </IntegerDataType>
       <IntegerDataType name="PeerIdx">
-        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="SubCnt">
-        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="HkCounter">
-        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="EventID">
-        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="MsgSz">
-        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="ProcessorID">
-        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="SpacecraftID">
-        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned"  byteOrder="${CFE_MISSION/DATA_BYTE_ORDER}" />
       </IntegerDataType>
       <IntegerDataType name="Timestamp">
         <IntegerDataEncoding sizeInBits="64" encoding="twosComplement" />
