@@ -29,7 +29,9 @@
 #include "utstubs.h"
 #include "sbn_connection.h"
 
-void UT_DefaultHandler_SBN_Connected(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+void UT_DefaultHandler_SBN_Connection_HandleConnect(void                   *UserObj,
+                                                    UT_EntryKey_t           FuncKey,
+                                                    const UT_StubContext_t *Context)
 {
     SBN_PeerInterface_t *Peer = UT_Hook_GetArgValueByName(Context, "Peer", SBN_PeerInterface_t *);
     SBN_Status_t         status;
@@ -42,7 +44,9 @@ void UT_DefaultHandler_SBN_Connected(void *UserObj, UT_EntryKey_t FuncKey, const
     }
 }
 
-void UT_DefaultHandler_SBN_Disconnected(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+void UT_DefaultHandler_SBN_Connection_HandleDisconnect(void                   *UserObj,
+                                                       UT_EntryKey_t           FuncKey,
+                                                       const UT_StubContext_t *Context)
 {
     SBN_PeerInterface_t *Peer = UT_Hook_GetArgValueByName(Context, "Peer", SBN_PeerInterface_t *);
     SBN_Status_t         status;

@@ -321,14 +321,14 @@ SBN_GetPeer(SBN_NetInterface_t *Net, SBN_ProcessorID_t ProcessorID, SBN_Spacecra
  * @param[in] MsgType The SBN message type.
  * @param[in] ProcessorID The ProcessorID of the sender (should be CFE_CPU_ID)
  * @param[in] SpacecraftID The SpacecraftID of the sender
- * @param[in] Msg The payload (CCSDS message or SBN sub/unsub.)
+ * @param[inout] BufD The buffer to use for network data
  */
 void SBN_PackMsg(void              *SBNBuf,
                  SBN_MsgSz_t        MsgSz,
                  SBN_MsgType_t      MsgType,
                  SBN_ProcessorID_t  ProcessorID,
                  SBN_SpacecraftID_t SpacecraftID,
-                 void              *Msg);
+                 SBN_BufferDesc_t  *BufD);
 
 /**
  * Unpacks a CCSDS message with an SBN message header.
@@ -338,7 +338,7 @@ void SBN_PackMsg(void              *SBNBuf,
  * @param[out] MsgTypePtr The SBN message type.
  * @param[out] ProcessorIDPtr The ProcessorID of the sender.
  * @param[out] SpacecraftIDPtr The SpacecraftID of the sender.
- * @param[out] Msg The payload (a CCSDS message, or SBN sub/unsub).
+ * @param[inout] BufD The buffer to use for network data
  * @retval true if we were able to unpack the message.
  *
  * @note Ensures the SBN fields (CPU ID, MsgSz) and CCSDS message headers
@@ -350,7 +350,7 @@ bool SBN_UnpackMsg(void               *SBNBuf,
                    SBN_MsgType_t      *MsgTypePtr,
                    SBN_ProcessorID_t  *ProcessorIDPtr,
                    SBN_SpacecraftID_t *SpacecraftIDPtr,
-                   void               *Msg);
+                   SBN_BufferDesc_t   *BufD);
 
 /**
  * Sends a message to a peer using the module's send API.

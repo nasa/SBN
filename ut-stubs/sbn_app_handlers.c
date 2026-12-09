@@ -31,16 +31,17 @@
 
 void UT_DefaultHandler_SBN_UnpackMsg(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
 {
-    SBN_MsgSz_t       *MsgSzPtr       = UT_Hook_GetArgValueByName(Context, "MsgSz", SBN_MsgSz_t *);
-    SBN_MsgType_t     *MsgTypePtr     = UT_Hook_GetArgValueByName(Context, "MsgType", SBN_MsgType_t *);
-    SBN_ProcessorID_t *ProcessorIDPtr = UT_Hook_GetArgValueByName(Context, "ProcessorID", SBN_ProcessorID_t *);
-    void              *Msg            = UT_Hook_GetArgValueByName(Context, "Msg", void *);
-    int32              status;
-    SBN_Unpack_Buf_t   p;
+    SBN_MsgSz_t        *MsgSzPtr        = UT_Hook_GetArgValueByName(Context, "MsgSzPtr", SBN_MsgSz_t *);
+    SBN_MsgType_t      *MsgTypePtr      = UT_Hook_GetArgValueByName(Context, "MsgTypePtr", SBN_MsgType_t *);
+    SBN_ProcessorID_t  *ProcessorIDPtr  = UT_Hook_GetArgValueByName(Context, "ProcessorIDPtr", SBN_ProcessorID_t *);
+    SBN_SpacecraftID_t *SpacecraftIDPtr = UT_Hook_GetArgValueByName(Context, "SpacecraftIDPtr", SBN_SpacecraftID_t *);
+    int32               status;
+    SBN_Unpack_Buf_t    p;
+    bool                RcReqd;
 
     memset(&p, 0, sizeof(p));
 
-    UT_Stub_GetInt32StatusCode(Context, &status);
+    RcReqd = !UT_Stub_GetInt32StatusCode(Context, &status);
 
     if (status >= 0 && UT_Stub_CopyToLocal(UT_KEY(SBN_UnpackMsg), &p, sizeof(p)) == sizeof(p))
     {
@@ -50,8 +51,13 @@ void UT_DefaultHandler_SBN_UnpackMsg(void *UserObj, UT_EntryKey_t FuncKey, const
             *MsgTypePtr = p.MsgType;
         if (ProcessorIDPtr != NULL)
             *ProcessorIDPtr = p.ProcessorID;
-        if (Msg != NULL)
-            memcpy(Msg, p.MsgBuf, p.MsgSz);
+        if (SpacecraftIDPtr != NULL)
+            *SpacecraftIDPtr = p.SpacecraftID;
+
+        if (RcReqd)
+        {
+            UT_Stub_SetReturnValue(FuncKey, RcReqd);
+        }
     }
 }
 

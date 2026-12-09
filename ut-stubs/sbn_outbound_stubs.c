@@ -27,20 +27,20 @@
 
 /*
  * ----------------------------------------------------
- * Generated stub function for SBN_Outbound_GetMsg()
+ * Generated stub function for SBN_Outbound_ForwardMsg()
  * ----------------------------------------------------
  */
-SBN_Status_t SBN_Outbound_GetMsg(SBN_BufferDesc_t *BufD, CFE_SB_PipeId_t PeerPipe, int32 Timeout)
+SBN_Status_t SBN_Outbound_ForwardMsg(SBN_BufferDesc_t *BufD, const CFE_SB_Buffer_t *BufPtr, SBN_PeerInterface_t *Peer)
 {
-    UT_GenStub_SetupReturnBuffer(SBN_Outbound_GetMsg, SBN_Status_t);
+    UT_GenStub_SetupReturnBuffer(SBN_Outbound_ForwardMsg, SBN_Status_t);
 
-    UT_GenStub_AddParam(SBN_Outbound_GetMsg, SBN_BufferDesc_t *, BufD);
-    UT_GenStub_AddParam(SBN_Outbound_GetMsg, CFE_SB_PipeId_t, PeerPipe);
-    UT_GenStub_AddParam(SBN_Outbound_GetMsg, int32, Timeout);
+    UT_GenStub_AddParam(SBN_Outbound_ForwardMsg, SBN_BufferDesc_t *, BufD);
+    UT_GenStub_AddParam(SBN_Outbound_ForwardMsg, const CFE_SB_Buffer_t *, BufPtr);
+    UT_GenStub_AddParam(SBN_Outbound_ForwardMsg, SBN_PeerInterface_t *, Peer);
 
-    UT_GenStub_Execute(SBN_Outbound_GetMsg, Basic, NULL);
+    UT_GenStub_Execute(SBN_Outbound_ForwardMsg, Basic, NULL);
 
-    return UT_GenStub_GetReturnValue(SBN_Outbound_GetMsg, SBN_Status_t);
+    return UT_GenStub_GetReturnValue(SBN_Outbound_ForwardMsg, SBN_Status_t);
 }
 
 /*

@@ -124,7 +124,8 @@ static SBN_Status_t ConfAddr(OS_SockAddr_t *Addr, const char *Address)
 
     char *ValidatePtr = NULL;
     long  Port        = strtol(Colon + 1, &ValidatePtr, 0);
-    if (!ValidatePtr || ValidatePtr == Colon + 1)
+    /* NOTE: per the strtol definition, there is no way that it outputs NULL for ValidatePtr */
+    if (ValidatePtr == Colon + 1)
     {
         EVSSendErr(SBN_UDP_CONFIG_EID, "invalid port (Address=%s)", Address);
         return SBN_ERROR;
@@ -232,17 +233,16 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
 
 static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
 {
-    size_t BufSz = MsgSz + SBN_PACKED_HDR_SZ;
-    int32  SentSz;
-    uint8  Buf[BufSz];
+    SBN_UDP_Peer_t      *PeerData   = (SBN_UDP_Peer_t *)Peer->ModulePvt;
+    SBN_NetInterface_t  *Net        = Peer->Net;
+    SBN_UDP_Net_t       *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
+    SBN_NetBufferDesc_t *NetBuf     = (SBN_NetBufferDesc_t *)Payload;
+    uint32               StateFlags = OS_STREAM_STATE_WRITABLE;
+    int32                Timeout;
+    int32                SentSz;
+    size_t               BufSz;
 
-    SBN_UDP_Peer_t     *PeerData   = (SBN_UDP_Peer_t *)Peer->ModulePvt;
-    SBN_NetInterface_t *Net        = Peer->Net;
-    SBN_UDP_Net_t      *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
-    uint32              StateFlags = OS_STREAM_STATE_WRITABLE;
-    int32               Timeout;
-
-    UDP_ProtocolOutlet.PackMsg(Buf, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Payload);
+    UDP_ProtocolOutlet.PackMsg(NULL, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Payload);
 
     OS_SockAddr_t Addr;
     if (OS_SocketAddrInit(&Addr, OS_SocketDomain_INET) != OS_SUCCESS)
@@ -262,13 +262,14 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
         return SBN_IF_EMPTY;
     } /* end if */
 
-    SentSz = OS_SocketSendTo(NetData->Socket, Buf, BufSz, &PeerData->Addr);
+    BufSz  = SBN_NetBuffer_GetPosition(NetBuf);
+    SentSz = OS_SocketSendTo(NetData->Socket, SBN_NetBuffer_GetPtr(NetBuf, 0), BufSz, &PeerData->Addr);
 
-    if ((SentSz < 0) || (SentSz < BufSz))
+    if (SentSz != BufSz)
     {
         EVSSendErr(SBN_UDP_SOCK_EID,
-                   "incomplete socket send, tried to send %d bytes, returned %d",
-                   (int)BufSz,
+                   "incomplete socket send, tried to send %lu bytes, returned %d",
+                   (unsigned long)BufSz,
                    (int)SentSz);
         return SBN_ERROR;
     }
@@ -289,14 +290,11 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
                          SBN_SpacecraftID_t *SpacecraftIDPtr,
                          void               *Payload)
 {
-    uint8 RecvBuf[SBN_MAX_PACKED_MSG_SZ];
-
-    SBN_UDP_Net_t *NetData = (SBN_UDP_Net_t *)Net->ModulePvt;
-
-    /* task-based peer connections block on reads, otherwise use select */
-
-    uint32 StateFlags = OS_STREAM_STATE_READABLE;
-    int32  Timeout;
+    SBN_UDP_Net_t       *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
+    SBN_NetBufferDesc_t *NetBuf     = (SBN_NetBufferDesc_t *)Payload;
+    uint32               StateFlags = OS_STREAM_STATE_READABLE;
+    int32                Timeout;
+    int32                RecvSz;
 
     if (Net->TaskFlags & SBN_TASK_RECV)
     {
@@ -316,17 +314,22 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
         return SBN_IF_EMPTY;
     } /* end if */
 
-    int Received = OS_SocketRecvFrom(NetData->Socket, (char *)&RecvBuf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, NULL, OS_CHECK);
+    RecvSz = OS_SocketRecvFrom(NetData->Socket,
+                               SBN_NetBuffer_GetTail(NetBuf),
+                               SBN_NetBuffer_GetAvail(NetBuf),
+                               NULL,
+                               OS_CHECK);
 
-    if (Received < 0)
+    if (RecvSz < 0)
     {
-        EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: could not receive from socket: status=%d", Received);
+        EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: could not receive from socket: status=%d", (int)RecvSz);
         return SBN_ERROR;
     } /* end if */
 
     /* each UDP packet is a full SBN message */
+    SBN_NetBuffer_Advance(NetBuf, RecvSz);
 
-    if (UDP_ProtocolOutlet.UnpackMsg(&RecvBuf, MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, Payload) == false)
+    if (UDP_ProtocolOutlet.UnpackMsg(NULL, MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, Payload) == false)
     {
         EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: could not unpack message");
         return SBN_ERROR;
