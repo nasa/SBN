@@ -486,21 +486,24 @@ static void Send_AddrInitErr(void)
 
     START();
 
-    CFE_MSG_Message_t        *SBMsgPtr;
-    CFE_MSG_TelemetryHeader_t TlmPkt;
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(PktBuf, 0xAA, sizeof(PktBuf));
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+    BufD.NetBuf.TailPos = sizeof(PktBuf);
 
     /* Set up the outlet */
     Outlet = UT_SBN_ProtocolOutlet_STUB;
-
-    SBMsgPtr = (CFE_MSG_Message_t *)&TlmPkt;
-    CFE_MSG_Init(SBMsgPtr, CFE_SB_ValueToMsgId(0x1234), sizeof(TlmPkt));
 
     UT_CheckEvent_Setup(&EventTest, SBN_UDP_SOCK_EID, "socket addr init failed");
 
     UT_SetDeferredRetcode(UT_KEY(OS_SocketAddrInit), 1, OS_ERROR);
 
     SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet);
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_ERROR);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_ERROR);
 
     EVENT_CNT(1);
 } /* end Send_AddrInitErr() */
@@ -508,61 +511,77 @@ static void Send_AddrInitErr(void)
 static void Send_SendErr(void)
 {
     START();
-    CFE_MSG_Message_t        *SBMsgPtr;
-    CFE_MSG_TelemetryHeader_t TlmPkt;
 
-    SBMsgPtr = (CFE_MSG_Message_t *)&TlmPkt;
-    CFE_MSG_Init(SBMsgPtr, CFE_SB_ValueToMsgId(0x1234), sizeof(TlmPkt));
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(PktBuf, 0xAA, sizeof(PktBuf));
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+    BufD.NetBuf.TailPos = sizeof(PktBuf);
 
     UT_SetDeferredRetcode(UT_KEY(OS_SocketSendTo), 1, -2);
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_ERROR);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_ERROR);
 
     /* This has another variation where the send is truncated w/short send  */
     UT_SetDeferredRetcode(UT_KEY(OS_SocketSendTo), 1, 2);
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_ERROR);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_ERROR);
 } /* end Send_SendErr() */
 
 static void Send_NoBuffer(void)
 {
     START();
-    CFE_MSG_Message_t        *SBMsgPtr;
-    CFE_MSG_TelemetryHeader_t TlmPkt;
 
-    SBMsgPtr = (CFE_MSG_Message_t *)&TlmPkt;
-    CFE_MSG_Init(SBMsgPtr, CFE_SB_ValueToMsgId(0x1234), sizeof(TlmPkt));
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(PktBuf, 0xAA, sizeof(PktBuf));
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+    BufD.NetBuf.TailPos = sizeof(PktBuf);
 
     UT_SetHookFunction(UT_KEY(OS_SelectSingle), UT_SBN_SelectNoDataHook, NULL);
 
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_IF_EMPTY);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_IF_EMPTY);
 } /* end Send_NoBuffer() */
 
 static void Send_SelectErr(void)
 {
     START();
-    CFE_MSG_Message_t        *SBMsgPtr;
-    CFE_MSG_TelemetryHeader_t TlmPkt;
 
-    SBMsgPtr = (CFE_MSG_Message_t *)&TlmPkt;
-    CFE_MSG_Init(SBMsgPtr, CFE_SB_ValueToMsgId(0x1234), sizeof(TlmPkt));
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(PktBuf, 0xAA, sizeof(PktBuf));
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+    BufD.NetBuf.TailPos = sizeof(PktBuf);
 
     UT_SetDeferredRetcode(UT_KEY(OS_SelectSingle), 1, OS_ERROR);
 
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_IF_EMPTY);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_IF_EMPTY);
 } /* end Send_SelectErr() */
 
 static void Send_Nominal(void)
 {
     START();
-    CFE_MSG_Message_t        *SBMsgPtr;
-    CFE_MSG_TelemetryHeader_t TlmPkt;
 
-    SBMsgPtr = (CFE_MSG_Message_t *)&TlmPkt;
-    CFE_MSG_Init(SBMsgPtr, CFE_SB_ValueToMsgId(0x1234), sizeof(TlmPkt));
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(PktBuf, 0xAA, sizeof(PktBuf));
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+    BufD.NetBuf.TailPos = sizeof(PktBuf);
 
     UT_SetDeferredRetcode(UT_KEY(OS_SocketAddrInit), 1, OS_SUCCESS);
-    UT_SetDeferredRetcode(UT_KEY(OS_SocketSendTo), 1, sizeof(TlmPkt) + SBN_PACKED_HDR_SZ);
+    UT_SetDeferredRetcode(UT_KEY(OS_SocketSendTo), 1, sizeof(PktBuf));
 
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, sizeof(TlmPkt), SBMsgPtr), SBN_SUCCESS);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.Send(PeerPtr, SBN_APP_MSG, 0, &BufD), SBN_SUCCESS);
 } /* end Send_Nominal() */
 
 void Test_SBN_UDP_Send(void)
@@ -588,10 +607,17 @@ static void Recv_SockRecvErr(void)
 {
     START();
 
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+
     UT_SetHookFunction(UT_KEY(OS_SelectSingle), UT_SBN_SelectDataHook, NULL);
     UT_SetDeferredRetcode(UT_KEY(OS_SocketRecvFrom), 1, -1);
 
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, NULL), SBN_ERROR);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, &BufD), SBN_ERROR);
 
 } /* end Recv_SockRecvErr() */
 
@@ -599,15 +625,29 @@ static void Recv_SelectErr(void)
 {
     START();
 
+    SBN_BufferDesc_t BufD;
+    uint8            PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
+
     UT_SetDeferredRetcode(UT_KEY(OS_SelectSingle), 1, OS_ERROR);
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, NULL), SBN_IF_EMPTY);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, &BufD), SBN_IF_EMPTY);
 
 } /* end Recv_SelectErr() */
 
 static void Recv_UnpackErr(void)
 {
-    SBN_ProtocolOutlet_t Outlet;
     START();
+
+    SBN_ProtocolOutlet_t Outlet;
+    SBN_BufferDesc_t     BufD;
+    uint8                PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
 
     UT_SetHookFunction(UT_KEY(OS_SelectSingle), UT_SBN_SelectDataHook, NULL);
     UT_SetDeferredRetcode(UT_KEY(OS_SelectSingle), 1, OS_SUCCESS);
@@ -617,7 +657,7 @@ static void Recv_UnpackErr(void)
     Outlet = UT_SBN_ProtocolOutlet_STUB;
 
     SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet);
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, NULL), SBN_ERROR);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, NULL, NULL, NULL, NULL, &BufD), SBN_ERROR);
 }
 
 static void Recv_GetPeerErr(void)
@@ -628,8 +668,13 @@ static void Recv_GetPeerErr(void)
     SBN_MsgSz_t        MsgSz;
     SBN_ProcessorID_t  ProcessorID;
     SBN_SpacecraftID_t SpacecraftID;
-    uint8              PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
     SBN_Unpack_Buf_t   UnpackBuf;
+    SBN_BufferDesc_t   BufD;
+    uint8              PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
 
     UnpackBuf.MsgSz        = 16;
     UnpackBuf.MsgType      = SBN_APP_MSG;
@@ -644,7 +689,7 @@ static void Recv_GetPeerErr(void)
     PeerPtr = NULL;
     UT_SetDataBuffer(UT_KEY(SBN_GetPeer), &PeerPtr, sizeof(PeerPtr), false);
 
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, PayloadBuffer),
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, &BufD),
                         SBN_ERROR);
 } /* end Recv_GetPeerErr() */
 
@@ -657,8 +702,13 @@ static void Recv_NewConn(void)
     SBN_MsgSz_t          MsgSz;
     SBN_ProcessorID_t    ProcessorID;
     SBN_SpacecraftID_t   SpacecraftID;
-    uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
     SBN_Unpack_Buf_t     UnpackBuf;
+    SBN_BufferDesc_t     BufD;
+    uint8                PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
 
     /* Configure the mock behavior */
     memset(&UnpackBuf, 0, sizeof(UnpackBuf));
@@ -686,7 +736,7 @@ static void Recv_NewConn(void)
     UT_SetDeferredRetcode(UT_KEY(OS_SocketRecvFrom), 1, 20);
 
     /* Test the function */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, PayloadBuffer),
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, &BufD),
                         SBN_SUCCESS);
 
     /* Verify results */
@@ -706,8 +756,13 @@ static void Recv_Disconn(void)
     SBN_MsgSz_t          MsgSz;
     SBN_ProcessorID_t    ProcessorID;
     SBN_SpacecraftID_t   SpacecraftID;
-    uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
     SBN_Unpack_Buf_t     UnpackBuf;
+    SBN_BufferDesc_t     BufD;
+    uint8                PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
 
     /* Set up the outlet with all required function pointers */
     Outlet = UT_SBN_ProtocolOutlet_STUB;
@@ -736,7 +791,7 @@ static void Recv_Disconn(void)
     UT_SetDeferredRetcode(UT_KEY(OS_SocketRecvFrom), 1, 20); /* Received some bytes */
 
     /* Call the function under test */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, PayloadBuffer),
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, &BufD),
                         SBN_SUCCESS);
 
     /* Verify the results */
@@ -755,8 +810,13 @@ static void Recv_Nominal(void)
     SBN_MsgSz_t          MsgSz;
     SBN_ProcessorID_t    ProcessorID;
     SBN_SpacecraftID_t   SpacecraftID;
-    uint8                PayloadBuffer[CFE_MISSION_SB_MAX_SB_MSG_SIZE];
     SBN_Unpack_Buf_t     UnpackBuf;
+    SBN_BufferDesc_t     BufD;
+    uint8                PktBuf[32];
+
+    memset(&BufD, 0, sizeof(BufD));
+    BufD.NetBuf.BasePtr = PktBuf;
+    BufD.NetBuf.MaxSz   = sizeof(PktBuf);
 
     /* Set up the outlet with all required function pointers */
     Outlet = UT_SBN_ProtocolOutlet_STUB;
@@ -787,7 +847,7 @@ static void Recv_Nominal(void)
     UT_SetDeferredRetcode(UT_KEY(OS_SocketRecvFrom), 1, 20); /* Received some bytes */
 
     /* Call the function under test */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, PayloadBuffer),
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.RecvFromNet(NetPtr, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, &BufD),
                         SBN_SUCCESS);
 
     /* Verify the results - peer should still be connected */
