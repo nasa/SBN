@@ -38,7 +38,7 @@
 #include "sbn_app.h"
 #include "sbn_error.h"
 
-#define SBN_PROTOCOL_VERSION 6
+#define SBN_PROTOCOL_VERSION 7
 
 extern const SBN_ProtocolOutlet_t UT_SBN_ProtocolOutlet_STUB;
 
@@ -724,7 +724,7 @@ static void Recv_NewConn(void)
     UT_SetDefaultReturnValue((UT_EntryKey_t)Outlet.GetPeer, (UT_IntReturn_t)PeerPtr);
 
     /* Initialize the module */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(6, 0, &Outlet), SBN_SUCCESS);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet), SBN_SUCCESS);
 
     /* Set up initial state */
     PeerPtr->Connected = false;
@@ -774,7 +774,7 @@ static void Recv_Disconn(void)
     UnpackBuf.SpacecraftID = PeerPtr->SpacecraftID;
 
     /* Initialize the UDP module */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(6, 0, &Outlet), SBN_SUCCESS);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet), SBN_SUCCESS);
 
     /* Set up the peer as initially connected */
     PeerPtr->Connected = true;
@@ -833,7 +833,7 @@ static void Recv_Nominal(void)
     UT_SetDefaultReturnValue((UT_EntryKey_t)Outlet.GetPeer, (UT_IntReturn_t)PeerPtr);
 
     /* Initialize the UDP module */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(6, 0, &Outlet), SBN_SUCCESS);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet), SBN_SUCCESS);
 
     /* Set up the peer as already connected */
     PeerPtr->Connected = true;
@@ -884,7 +884,7 @@ static void UnloadPeer_Disconn(void)
     PeerPtr->Connected = true;
 
     /* Initialize the module with correct version */
-    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(6, 0, &Outlet), SBN_SUCCESS);
+    UT_TEST_FUNCTION_RC(SBN_UDP_Ops.InitModule(SBN_PROTOCOL_VERSION, 0, &Outlet), SBN_SUCCESS);
 
     /* Call the function under test */
     UT_TEST_FUNCTION_RC(SBN_UDP_Ops.UnloadPeer(PeerPtr), SBN_SUCCESS);

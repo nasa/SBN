@@ -620,34 +620,37 @@ struct SBN_IfOps_s
      * @param[in] Peer Interface data describing the intended peer recipient.
      * @param[in] MsgType The SBN message type.
      * @param[in] MsgSz The size of the SBN message payload.
-     * @param[in] Payload The SBN message payload.
+     * @param[in] NetBufD Buffer containing raw network data
      *
      * @return SBN_SUCCESS when message successfully sent, otherwise SBN_ERROR.
      */
-    SBN_Status_t (*Send)(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
+    SBN_Status_t (*Send)(SBN_PeerInterface_t *Peer,
+                         SBN_MsgType_t        MsgType,
+                         SBN_MsgSz_t          MsgSz,
+                         SBN_BufferDesc_t    *NetBufD);
 
     /**
      * Receives an individual message from the specified peer. Note, only
      * define this or the RecvFromNet method, not both!
      *
-     * @param[in] Net Interface data for the network where this peer lives.
+     * Note that the Net, ProcessorID, and SpacecraftID are all implied
+     * via the PeerInterface input.  This will only receive from the specified
+     * peer so if it returns successfuly, the IDs should always match that peer.
+     *
+     * @param[out] ProcessorIDPtr ProcessorID of the sender.
+     * @param[out] SpacecraftIDPtr SpacecraftID of the sender.
+     *
      * @param[in] Peer Interface data describing the intended peer recipient.
      * @param[out] MsgTypePtr SBN message type received.
      * @param[out] MsgSzPtr Payload size received.
-     * @param[out] ProcessorIDPtr ProcessorID of the sender.
-     * @param[out] SpacecraftIDPtr SpacecraftID of the sender.
-     * @param[out] PayloadBuffer Payload buffer
-     *                      (pass in a buffer of CFE_MISSION_SB_MAX_SB_MSG_SIZE)
+     * @param[inout] NetBufD Buffer for storing raw network data
      *
      * @return SBN_SUCCESS on success, SBN_ERROR on failure
      */
-    SBN_Status_t (*RecvFromPeer)(SBN_NetInterface_t  *Net,
-                                 SBN_PeerInterface_t *Peer,
+    SBN_Status_t (*RecvFromPeer)(SBN_PeerInterface_t *Peer,
                                  SBN_MsgType_t       *MsgTypePtr,
                                  SBN_MsgSz_t         *MsgSzPtr,
-                                 SBN_ProcessorID_t   *ProcessorIDPtr,
-                                 SBN_SpacecraftID_t  *SpacecraftIDPtr,
-                                 void                *PayloadBuffer);
+                                 SBN_BufferDesc_t    *NetBufD);
 
     /**
      * Receives an individual message from the network.
@@ -657,8 +660,7 @@ struct SBN_IfOps_s
      * @param[out] MsgSzPtr Payload size received.
      * @param[out] ProcessorIDPtr ProcessorID of the sender.
      * @param[out] SpacecraftIDPtr SpacecraftID of the sender.
-     * @param[out] PayloadBuffer Payload buffer
-     *                      (pass in a buffer of CFE_MISSION_SB_MAX_SB_MSG_SIZE)
+     * @param[inout] NetBufD Buffer for storing raw network data
      *
      * @return SBN_SUCCESS on success, SBN_ERROR on failure
      */
@@ -667,7 +669,7 @@ struct SBN_IfOps_s
                                 SBN_MsgSz_t        *MsgSzPtr,
                                 SBN_ProcessorID_t  *ProcessorIDPtr,
                                 SBN_SpacecraftID_t *SpacecraftIDPtr,
-                                void               *PayloadBuffer);
+                                SBN_BufferDesc_t   *NetBufD);
 
     /**
      * Unload a network. This will unload all associated peers as well.
