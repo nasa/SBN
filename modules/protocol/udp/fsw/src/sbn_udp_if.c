@@ -304,7 +304,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
     else
     {
         /* In polling mode, do not wait */
-        Timeout = OS_PEND;
+        Timeout = OS_CHECK;
     }
 
     if (OS_SelectSingle(NetData->Socket, &StateFlags, Timeout) != OS_SUCCESS

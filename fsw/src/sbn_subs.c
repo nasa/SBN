@@ -75,12 +75,6 @@ void SBN_Subs_RegisterChange(SBN_SubJournal_t *Journal, bool IsSubscribe, CFE_SB
 {
     SBN_SubChange_t *ChangeRec;
 
-    OS_printf("%s(): Ver=%u IsSubscribe=%d, MsgId=%x\n",
-              __func__,
-              (unsigned int)Journal->CurrVersion,
-              (int)IsSubscribe,
-              (unsigned int)CFE_SB_MsgIdToValue(MsgId));
-
     ChangeRec = SBN_Subs_GetChangeEntry(Journal, Journal->CurrVersion);
 
     ChangeRec->IsSubscribe = IsSubscribe;
