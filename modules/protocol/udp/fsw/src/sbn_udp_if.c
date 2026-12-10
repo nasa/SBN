@@ -28,7 +28,7 @@
 
 SBN_EventID_t SBN_UDP_FIRST_EID;
 
-#define EXP_VERSION 6
+#define EXP_VERSION 7
 
 static SBN_ProtocolOutlet_t UDP_ProtocolOutlet;
 
@@ -231,18 +231,18 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
     return SBN_SUCCESS;
 } /* end PollPeer() */
 
-static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
+static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD)
 {
     SBN_UDP_Peer_t      *PeerData   = (SBN_UDP_Peer_t *)Peer->ModulePvt;
     SBN_NetInterface_t  *Net        = Peer->Net;
     SBN_UDP_Net_t       *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
-    SBN_NetBufferDesc_t *NetBuf     = (SBN_NetBufferDesc_t *)Payload;
+    SBN_NetBufferDesc_t *NetBuf     = &BufD->NetBuf;
     uint32               StateFlags = OS_STREAM_STATE_WRITABLE;
     int32                Timeout;
     int32                SentSz;
     size_t               BufSz;
 
-    UDP_ProtocolOutlet.PackMsg(NULL, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Payload);
+    UDP_ProtocolOutlet.PackMsg(NULL, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), BufD);
 
     OS_SockAddr_t Addr;
     if (OS_SocketAddrInit(&Addr, OS_SocketDomain_INET) != OS_SUCCESS)
@@ -288,10 +288,10 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
                          SBN_MsgSz_t        *MsgSzPtr,
                          SBN_ProcessorID_t  *ProcessorIDPtr,
                          SBN_SpacecraftID_t *SpacecraftIDPtr,
-                         void               *Payload)
+                         SBN_BufferDesc_t   *BufD)
 {
     SBN_UDP_Net_t       *NetData    = (SBN_UDP_Net_t *)Net->ModulePvt;
-    SBN_NetBufferDesc_t *NetBuf     = (SBN_NetBufferDesc_t *)Payload;
+    SBN_NetBufferDesc_t *NetBuf     = &BufD->NetBuf;
     uint32               StateFlags = OS_STREAM_STATE_READABLE;
     int32                Timeout;
     int32                RecvSz;
@@ -329,7 +329,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
     /* each UDP packet is a full SBN message */
     SBN_NetBuffer_Advance(NetBuf, RecvSz);
 
-    if (UDP_ProtocolOutlet.UnpackMsg(NULL, MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, Payload) == false)
+    if (UDP_ProtocolOutlet.UnpackMsg(NULL, MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, BufD) == false)
     {
         EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: could not unpack message");
         return SBN_ERROR;
