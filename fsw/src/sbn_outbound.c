@@ -79,6 +79,10 @@ SBN_Status_t SBN_Outbound_SendToPeer(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t
     {
         MsgSz -= SBN_PACKED_HDR_SZ;
     }
+    else
+    {
+        MsgSz = 0;
+    }
 
     SBN_Status = Net->IfOps->Send(Peer, MsgType, MsgSz, BufD);
 
