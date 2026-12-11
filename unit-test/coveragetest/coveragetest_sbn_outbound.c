@@ -23,7 +23,8 @@
 #include "sbn_error.h"
 #include "sbn_encode.h"
 
-static SBN_Status_t SBN_UT_SendErr(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
+static SBN_Status_t
+SBN_UT_SendErr(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD)
 {
     return SBN_ERROR;
 }

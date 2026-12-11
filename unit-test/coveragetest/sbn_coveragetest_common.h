@@ -104,13 +104,13 @@ SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net,
                                  SBN_MsgSz_t        *MsgSzPtr,
                                  SBN_ProcessorID_t  *ProcessorIDPtr,
                                  SBN_SpacecraftID_t *SpacecraftIDPtr,
-                                 void               *PayloadBuffer);
+                                 SBN_BufferDesc_t   *BufD);
 SBN_Status_t LoadPeer_Nominal(SBN_PeerInterface_t *Peer, const char *Address);
 SBN_Status_t UnloadNet_Nominal(SBN_NetInterface_t *Net);
 SBN_Status_t UnloadPeer_Nominal(SBN_PeerInterface_t *Net);
 SBN_Status_t PollPeer_Nominal(SBN_PeerInterface_t *Peer);
-SBN_Status_t Send_Nominal(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
-SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
+SBN_Status_t Send_Nominal(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD);
+SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD);
 SBN_Status_t FilterInitModule_Nominal(int FilterVersion, SBN_EventID_t BaseEID);
 
 extern SBN_IfOps_t           *IfOpsPtr;

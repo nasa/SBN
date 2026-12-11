@@ -197,7 +197,7 @@ SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net,
                                  SBN_MsgSz_t        *MsgSzPtr,
                                  SBN_ProcessorID_t  *ProcessorIDPtr,
                                  SBN_SpacecraftID_t *SpacecraftIDPtr,
-                                 void               *PayloadBuffer)
+                                 SBN_BufferDesc_t   *BufD)
 {
     *ProcessorIDPtr = 1235;
 
@@ -224,12 +224,12 @@ SBN_Status_t PollPeer_Nominal(SBN_PeerInterface_t *Peer)
     return SBN_SUCCESS;
 } /* end PollPeer_Nominal() */
 
-SBN_Status_t Send_Nominal(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
+SBN_Status_t Send_Nominal(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD)
 {
     return SBN_SUCCESS;
 } /* end Send_Nominal() */
 
-SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
+SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, SBN_BufferDesc_t *BufD)
 {
     return SBN_ERROR;
 } /* end Send_Err() */

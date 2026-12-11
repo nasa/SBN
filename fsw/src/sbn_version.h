@@ -24,7 +24,12 @@
 #define SBN_MINOR_VERSION 0
 #define SBN_REVISION      2
 
-#define SBN_PROTOCOL_VERSION 6 /* SBN_Init() takes outlet */
+/*
+ * Changes for protocol intf version 6->7:
+ *  The last parameter for Send/Recv ops now has a defined SBN_BufferDest_t* type instead of void*
+ *  (this requires a corresponding update in the module to match)
+ */
+#define SBN_PROTOCOL_VERSION 7
 #define SBN_FILTER_VERSION   2 /* SBN_Init() returns SBN_Status_t */
 
 #endif /*_sbn_version_*/

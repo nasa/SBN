@@ -25,37 +25,22 @@
 #include "sbn_connection.h"
 #include "sbn_encode.h"
 
-static SBN_Status_t RecvFromPeer_Nominal(SBN_NetInterface_t  *Net,
-                                         SBN_PeerInterface_t *Peer,
+static SBN_Status_t RecvFromPeer_Nominal(SBN_PeerInterface_t *Peer,
                                          SBN_MsgType_t       *MsgTypePtr,
                                          SBN_MsgSz_t         *MsgSzPtr,
-                                         SBN_ProcessorID_t   *ProcessorIDPtr,
-                                         SBN_SpacecraftID_t  *SpacecraftIDPtr,
-                                         void                *PayloadBuffer)
+                                         SBN_BufferDesc_t    *BufD)
 {
-    *ProcessorIDPtr = 1235;
-
     return SBN_SUCCESS;
 } /* end RecvFromNet_Nominal() */
 
-static SBN_Status_t RecvFromPeer_Err(SBN_NetInterface_t  *Net,
-                                     SBN_PeerInterface_t *Peer,
-                                     SBN_MsgType_t       *MsgTypePtr,
-                                     SBN_MsgSz_t         *MsgSzPtr,
-                                     SBN_ProcessorID_t   *ProcessorIDPtr,
-                                     SBN_SpacecraftID_t  *SpacecraftIDPtr,
-                                     void                *PayloadBuffer)
+static SBN_Status_t
+RecvFromPeer_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr, SBN_BufferDesc_t *BufD)
 {
     return SBN_ERROR;
 } /* end RecvFromNet_Nominal() */
 
-static SBN_Status_t RecvFromPeer_Empty(SBN_NetInterface_t  *Net,
-                                       SBN_PeerInterface_t *Peer,
-                                       SBN_MsgType_t       *MsgTypePtr,
-                                       SBN_MsgSz_t         *MsgSzPtr,
-                                       SBN_ProcessorID_t   *ProcessorIDPtr,
-                                       SBN_SpacecraftID_t  *SpacecraftIDPtr,
-                                       void                *PayloadBuffer)
+static SBN_Status_t
+RecvFromPeer_Empty(SBN_PeerInterface_t *Peer, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr, SBN_BufferDesc_t *BufD)
 {
     return SBN_IF_EMPTY;
 } /* end RecvFromNet_Nominal() */
@@ -65,7 +50,7 @@ static SBN_Status_t RecvFromNet_Empty(SBN_NetInterface_t *Net,
                                       SBN_MsgSz_t        *MsgSzPtr,
                                       SBN_ProcessorID_t  *ProcessorIDPtr,
                                       SBN_SpacecraftID_t *SpacecraftIDPtr,
-                                      void               *PayloadBuffer)
+                                      SBN_BufferDesc_t   *BufD)
 {
     return SBN_IF_EMPTY;
 } /* end RecvFromNet_Nominal() */
@@ -75,7 +60,7 @@ static SBN_Status_t RecvFromNet_Err(SBN_NetInterface_t *Net,
                                     SBN_MsgSz_t        *MsgSzPtr,
                                     SBN_ProcessorID_t  *ProcessorIDPtr,
                                     SBN_SpacecraftID_t *SpacecraftIDPtr,
-                                    void               *PayloadBuffer)
+                                    SBN_BufferDesc_t   *BufD)
 {
     return SBN_ERROR;
 } /* end RecvFromNet_Nominal() */
