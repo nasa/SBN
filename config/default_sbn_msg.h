@@ -37,45 +37,4 @@
 #include "sbn_msgstruct.h"
 #include "cfe_msg_hdr.h"
 
-#define SBN_CMD_NET_LEN sizeof(CFE_MSG_CommandHeader_t) + sizeof(SBN_NetIdx_t)
-
-#define SBN_CMD_PEER_LEN sizeof(CFE_MSG_CommandHeader_t) + sizeof(SBN_PeerIdx_t)
-
-/** @brief CC, CmdCnt, CmdErrCnt, SubCnt, NetCnt */
-#define SBN_HK_LEN (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + (sizeof(SBN_HkCounter_t) * 4))
-
-/** @brief CC, SBN_SubCnt_t SubCnt, CFE_SB_MsgId_t Subs[SBN_MISSION_MAX_SUBS_PER_PEER] */
-#define SBN_HKMYSUBS_LEN                                                      \
-    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_SubCnt_t) \
-     + SBN_MISSION_MAX_SUBS_PER_PEER * sizeof(CFE_SB_MsgId_t))
-
-/** @brief CC, NetIdx, PeerIdx, SubCnt, Subs[SBN_MISSION_MAX_SUBS_PER_PEER] */
-#define SBN_HKPEERSUBS_LEN                                                                            \
-    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_NetIdx_t) + sizeof(SBN_PeerIdx_t) \
-     + sizeof(SBN_SubCnt_t) + SBN_MISSION_MAX_SUBS_PER_PEER * sizeof(CFE_SB_MsgId_t))
-
-/** @brief CC, SubCnt, ProcessorID, LastSend, LastRecv, SendCnt, RecvCnt, SendErrCnt, RecvErrCnt */
-#define SBN_HKPEER_LEN                                                                                    \
-    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_SubCnt_t) + sizeof(SBN_ProcessorID_t) \
-     + sizeof(SBN_Timestamp_t) * 2 + sizeof(SBN_HkCounter_t) * 4)
-
-/** @brief CC, ProtocolID, PeerCnt */
-#define SBN_HKNET_LEN \
-    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_ModuleIdx_t) + sizeof(SBN_PeerIdx_t))
-
-/**
- * @brief Module status response packet structure
- */
-typedef struct
-{
-    /**
-     * This is a struct that will be sent (as-is) in a response to a HK command.
-     */
-    CFE_MSG_TelemetryHeader_t TlmHeader;
-    /** @brief The Protocol ID being queried. */
-    SBN_ModuleIdx_t           ProtocolIdx;
-    /** @brief The module status as returned by the module. */
-    uint8                     ModuleStatus[SBN_MISSION_MOD_STATUS_MSG_SZ];
-} SBN_ModuleStatusPacket_t;
-
 #endif

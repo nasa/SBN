@@ -74,6 +74,21 @@ typedef struct SBN_HkMySubsTlm
     SBN_HkMySubsTlm_Payload_t Payload;
 } SBN_HkMySubsTlm_t;
 
+/**
+ * @brief Module status response packet structure
+ *
+ * Note: this definition may be used by SBN modules, it is not used by SBN itself.
+ */
+typedef struct SBN_HkModuleStatusTlm
+{
+    SBN_TlmBase_t TlmBase;
+
+    /**
+     * This is a struct that will be sent (as-is) in a response to a HK command.
+     */
+    SBN_HkModuleStatusTlm_Payload_t Payload;
+} SBN_HkModuleStatusTlm_t;
+
 typedef struct SBN_NoopCmd
 {
     CFE_MSG_CommandHeader_t CommandHeader; /**< \brief Command header */
@@ -127,18 +142,5 @@ typedef struct SBN_ReloadTblCmd
 {
     CFE_MSG_CommandHeader_t CommandHeader; /**< \brief Command header */
 } SBN_ReloadTblCmd_t;
-
-/*
- * ~~~ PROTOCOL MESSAGES ~~~
- *
- * In addition to the basic CMD/TLM interface that all apps have, SBN also
- * has its own protocol to synchronize between SBN peers.  These messages
- * are defined below.
- */
-
-typedef struct SBN_AppMsg
-{
-    SBN_AppMsg_MetaData_t AppMsg_MetaData;
-} SBN_AppMsg_t;
 
 #endif /* SBN_MSGSTRUCT_H */

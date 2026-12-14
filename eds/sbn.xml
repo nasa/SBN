@@ -188,6 +188,15 @@
         </EntryList>
       </ContainerDataType>
 
+      <ContainerDataType name="HkModuleStatusTlm" shortDescription="SBN housekeeping information">
+        <ConstraintSet>
+          <ValueConstraint entry="TlmId" value="15" />
+        </ConstraintSet>
+        <EntryList>
+          <Entry type="HkModuleStatusTlm_Payload" name="Payload" />
+        </EntryList>
+      </ContainerDataType>
+
       <ContainerDataType name="NoopCmd" baseType="CommandBase">
         <ConstraintSet>
           <ValueConstraint entry="Sec.FunctionCode" value="0" />
