@@ -32,7 +32,7 @@ typedef SBN_Status_t (*SBN_Filter_GateFunc_t)(const CFE_MSG_Message_t *Msg, cons
 /*
  * API for a mutation filter function - this may modify its content
  */
-typedef SBN_Status_t (*SBN_Filter_MutateFunc_t)(void *MsgBuf, SBN_Filter_Ctx_t *Context);
+typedef SBN_Status_t (*SBN_Filter_MutateFunc_t)(SBN_NetBufferDesc_t *NetBufD, const SBN_Filter_Ctx_t *Context);
 
 /*
  * A local extension of the Filter_Ctxt struct that includes
@@ -40,9 +40,8 @@ typedef SBN_Status_t (*SBN_Filter_MutateFunc_t)(void *MsgBuf, SBN_Filter_Ctx_t *
  */
 typedef struct SBN_Filter_MutationCtxt
 {
-    SBN_Filter_Ctx_t            CtxtBase;
-    SBN_Filter_Direction_Enum_t Dir;
-    CFE_MSG_Message_t          *Msg;
+    SBN_Filter_Ctx_t    CtxtBase;
+    SBN_NetBufferDesc_t NetBuf;
 } SBN_Filter_MutationCtxt_t;
 
 /*
@@ -51,9 +50,8 @@ typedef struct SBN_Filter_MutationCtxt
  */
 typedef struct SBN_Filter_GatekeeperCtxt
 {
-    SBN_Filter_Ctx_t            CtxtBase;
-    SBN_Filter_Direction_Enum_t Dir;
-    const CFE_MSG_Message_t    *Msg;
+    SBN_Filter_Ctx_t         CtxtBase;
+    const CFE_MSG_Message_t *Msg;
 } SBN_Filter_GatekeeperCtxt_t;
 
 /*
@@ -77,73 +75,20 @@ typedef SBN_Status_t (*SBN_Filter_ProcFunc_t)(const SBN_FilterInterface_t *Filte
  * Gets the function to invoke based on direction
  *
  *-----------------------------------------------------------------*/
-static SBN_Filter_MutateFunc_t SBN_Filter_GetMutation(const SBN_FilterInterface_t *FilterIntf,
-                                                      SBN_Filter_Direction_Enum_t  Dir)
-{
-    SBN_Filter_MutateFunc_t Result;
-
-    Result = NULL;
-    if (FilterIntf != NULL)
-    {
-        switch (Dir)
-        {
-            case SBN_Filter_Direction_INBOUND:
-                Result = FilterIntf->FilterRecv;
-                break;
-            case SBN_Filter_Direction_OUTBOUND:
-                Result = FilterIntf->FilterSend;
-                break;
-            default:
-                break;
-        }
-    }
-
-    return Result;
-}
-
-/*----------------------------------------------------------------
- *
- * Local Helper function, not used outside of this unit
- * Gets the function to invoke based on direction
- *
- *-----------------------------------------------------------------*/
-static SBN_Filter_GateFunc_t SBN_Filter_GetGatekeeper(const SBN_FilterInterface_t *FilterIntf,
-                                                      SBN_Filter_Direction_Enum_t  Dir)
-{
-    SBN_Filter_GateFunc_t Result;
-
-    Result = NULL;
-    if (FilterIntf != NULL)
-    {
-        switch (Dir)
-        {
-            case SBN_Filter_Direction_INBOUND:
-                Result = FilterIntf->CheckInbound;
-                break;
-            case SBN_Filter_Direction_OUTBOUND:
-                Result = FilterIntf->CheckOutbound;
-                break;
-            default:
-                break;
-        }
-    }
-
-    return Result;
-}
-
-/*----------------------------------------------------------------
- *
- * Local Helper function, not used outside of this unit
- * Gets the function to invoke based on direction
- *
- *-----------------------------------------------------------------*/
 static SBN_Status_t SBN_Filter_DoGatekeeper(const SBN_FilterInterface_t *FilterIntf, void *CtxtBase)
 {
     SBN_Filter_GatekeeperCtxt_t *Ctxt = CtxtBase;
     SBN_Filter_GateFunc_t        Func;
     SBN_Status_t                 Status;
 
-    Func = SBN_Filter_GetGatekeeper(FilterIntf, Ctxt->Dir);
+    if (FilterIntf != NULL)
+    {
+        Func = FilterIntf->CheckMessage;
+    }
+    else
+    {
+        Func = NULL;
+    }
 
     if (Func != NULL)
     {
@@ -169,11 +114,18 @@ static SBN_Status_t SBN_Filter_DoMutation(const SBN_FilterInterface_t *FilterInt
     SBN_Filter_MutateFunc_t    Func;
     SBN_Status_t               Status;
 
-    Func = SBN_Filter_GetMutation(FilterIntf, Ctxt->Dir);
+    if (FilterIntf != NULL)
+    {
+        Func = FilterIntf->FilterMessage;
+    }
+    else
+    {
+        Func = NULL;
+    }
 
     if (Func != NULL)
     {
-        Status = Func(Ctxt->Msg, &Ctxt->CtxtBase);
+        Status = Func(&Ctxt->NetBuf, &Ctxt->CtxtBase);
     }
     else
     {
@@ -243,12 +195,14 @@ static SBN_Status_t SBN_Filter_DoForAll(SBN_Filter_ProcFunc_t         ProcFunc,
  * Gets the function to invoke based on direction
  *
  *-----------------------------------------------------------------*/
-static void SBN_Filter_SetupCtxt(SBN_Filter_Ctx_t *Ctxt, SBN_PeerInterface_t *Peer)
+static void SBN_Filter_SetupCtxt(SBN_Filter_Ctx_t *Ctxt, SBN_PeerInterface_t *Peer, SBN_Filter_Direction_Enum_t Dir)
 {
-    Ctxt->MyProcessorID    = CFE_PSP_GetProcessorId();
-    Ctxt->MySpacecraftID   = CFE_PSP_GetSpacecraftId();
-    Ctxt->PeerProcessorID  = Peer->ProcessorID;
-    Ctxt->PeerSpacecraftID = Peer->SpacecraftID;
+    Ctxt->MyProcessorIDx    = CFE_PSP_GetProcessorId();
+    Ctxt->MySpacecraftIDx   = CFE_PSP_GetSpacecraftId();
+    Ctxt->PeerProcessorIDx  = Peer->ProcessorID;
+    Ctxt->PeerSpacecraftIDx = Peer->SpacecraftID;
+
+    Ctxt->Direction = Dir;
 }
 
 /*----------------------------------------------------------------
@@ -260,13 +214,30 @@ static void SBN_Filter_SetupCtxt(SBN_Filter_Ctx_t *Ctxt, SBN_PeerInterface_t *Pe
 SBN_Status_t SBN_Filter_Mutation(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Peer, SBN_Filter_Direction_Enum_t Dir)
 {
     SBN_Filter_MutationCtxt_t Ctxt;
+    SBN_Status_t              SBN_Status;
+
+    /* Sanity check: Buffer must contain at least SBN_PACKED_HDR_SZ */
+    if (BufD->NetBuf.TailPos < SBN_PACKED_HDR_SZ)
+    {
+        return SBN_ERROR;
+    }
 
     memset(&Ctxt, 0, sizeof(Ctxt));
-    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer);
-    Ctxt.Dir = Dir;
-    Ctxt.Msg = &BufD->ProtoMsg.AppMsg;
+    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer, Dir);
 
-    return SBN_Filter_DoForAll(SBN_Filter_DoMutation, &Ctxt, Peer->Filters, Peer->FilterCnt);
+    /* The NetBuf is not exactly the same, as the one inside BufD points
+     * to the entire recv buffer including the SBN header, but the filter should
+     * only look at the APP_MSG data inside the frame.  This is a fixed offset. */
+    Ctxt.NetBuf.BasePtr = SBN_NetBuffer_GetPtr(&BufD->NetBuf, SBN_PACKED_HDR_SZ);
+    Ctxt.NetBuf.MaxSz   = BufD->NetBuf.MaxSz - SBN_PACKED_HDR_SZ;
+    Ctxt.NetBuf.TailPos = BufD->NetBuf.TailPos - SBN_PACKED_HDR_SZ;
+
+    SBN_Status = SBN_Filter_DoForAll(SBN_Filter_DoMutation, &Ctxt, Peer->Filters, Peer->FilterCnt);
+
+    /* The filter may have adjusted the size of the message, so capture the new size */
+    BufD->NetBuf.TailPos = Ctxt.NetBuf.TailPos + SBN_PACKED_HDR_SZ;
+
+    return SBN_Status;
 }
 
 /*----------------------------------------------------------------
@@ -281,8 +252,7 @@ SBN_Filter_Gatekeeper(const CFE_MSG_Message_t *MsgPtr, SBN_PeerInterface_t *Peer
     SBN_Filter_GatekeeperCtxt_t Ctxt;
 
     memset(&Ctxt, 0, sizeof(Ctxt));
-    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer);
-    Ctxt.Dir = Dir;
+    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer, Dir);
     Ctxt.Msg = MsgPtr;
 
     return SBN_Filter_DoForAll(SBN_Filter_DoGatekeeper, &Ctxt, Peer->Filters, Peer->FilterCnt);
@@ -294,12 +264,12 @@ SBN_Filter_Gatekeeper(const CFE_MSG_Message_t *MsgPtr, SBN_PeerInterface_t *Peer
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-SBN_Status_t SBN_Filter_Remap(CFE_SB_MsgId_t *MsgIdPtr, SBN_PeerInterface_t *Peer)
+SBN_Status_t SBN_Filter_Remap(CFE_SB_MsgId_t *MsgIdPtr, SBN_PeerInterface_t *Peer, SBN_Filter_Direction_Enum_t Dir)
 {
     SBN_Filter_RemapCtxt_t Ctxt;
 
     memset(&Ctxt, 0, sizeof(Ctxt));
-    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer);
+    SBN_Filter_SetupCtxt(&Ctxt.CtxtBase, Peer, Dir);
     Ctxt.MsgIdPtr = MsgIdPtr;
 
     return SBN_Filter_DoForAll(SBN_Filter_DoRemap, &Ctxt, Peer->Filters, Peer->FilterCnt);

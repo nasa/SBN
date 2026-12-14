@@ -16,11 +16,10 @@
  * limitations under the License.
  ************************************************************************/
 
-#ifndef _sbn_remap_tbl_h_
-#define _sbn_remap_tbl_h_
+#ifndef DEFAULT_SBN_F_REMAP_TBLDEFS_H
+#define DEFAULT_SBN_F_REMAP_TBLDEFS_H
 
-#include "cfe.h"
-#include "sbn_platform_cfg.h"
+#include "cfe_sb_api_typedefs.h"
 #include "sbn_extern_typedefs.h"
 
 /****
@@ -57,30 +56,5 @@ typedef struct
     /** @brief The MID to send to the peer. If 0, filter the from MID. */
     CFE_SB_MsgId_t ToMID;
 } SBN_RemapTblEntry_t;
-
-#define SBN_REMAP_TABLE_SHARENAME "SBN.RemapTbl"
-
-/** @brief If the default flag is set to "IGNORE", SBN will ONLY send messages
- * defined in this table.
- */
-#define SBN_REMAP_DEFAULT_IGNORE 0
-
-/** @brief If the default flag is set to "SEND", SBN will send all messages
- * not defined in this table.
- */
-#define SBN_REMAP_DEFAULT_SEND 1
-
-/** @brief The maximum number of remapping definitions.
- */
-#define SBN_REMAP_TABLE_SIZE 256
-
-typedef struct
-{
-    /** @brief Behavior for MID's not found in this table. */
-    uint32 RemapDefaultFlag;
-
-    /** @brief The remapping entries. */
-    SBN_RemapTblEntry_t Entries[SBN_REMAP_TABLE_SIZE];
-} SBN_RemapTbl_t;
 
 #endif /* _sbn_remap_tbl_h_ */

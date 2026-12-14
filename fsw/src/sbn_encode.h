@@ -252,14 +252,10 @@ size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Mes
  *
  * @param[out] PayloadPtr    Pointer to hold output/encoded data
  * @param[in]  PayloadSize   Maximum Size of output/encoded data
- * @param[in]  MsgHdr        Pointer to native/decoded message header (may have been modified by a filter)
  * @param[in]  BufPtr        Pointer to native/decoded complete message (original unmodified from SB)
  * @returns Number of bytes processed into output/encoded data
  * @retval  0 if failure
  */
-size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
-                                  size_t                   PayloadSize,
-                                  const CFE_MSG_Message_t *MsgHdr,
-                                  const CFE_SB_Buffer_t   *BufPtr);
+size_t SBN_Codec_PackSbMsgPayload(void *PayloadPtr, size_t PayloadSize, const CFE_SB_Buffer_t *BufPtr);
 
 #endif

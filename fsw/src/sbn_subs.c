@@ -578,8 +578,8 @@ SBN_Status_t SBN_Subs_ProcessMsgFromPeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDe
         MsgID = Buf->SubList[SubIdx].MsgID;
         QoS   = Buf->SubList[SubIdx].QoS;
 
-        SBN_Status = SBN_Filter_Remap(&MsgID, Peer);
-        if (SBN_Status == SBN_SUCCESS)
+        SBN_Status = SBN_Filter_Remap(&MsgID, Peer, SBN_Filter_Direction_INBOUND);
+        if (SBN_Status == SBN_SUCCESS && CFE_SB_IsValidMsgId(MsgID))
         {
             /* The main thread might be processing subscriptions, so all we can do is
              * add to this list */

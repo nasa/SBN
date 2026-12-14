@@ -67,12 +67,13 @@ SBN_Status_t SBN_Filter_Mutation(SBN_BufferDesc_t *BufD, SBN_PeerInterface_t *Pe
  * Generated stub function for SBN_Filter_Remap()
  * ----------------------------------------------------
  */
-SBN_Status_t SBN_Filter_Remap(CFE_SB_MsgId_t *MsgIdPtr, SBN_PeerInterface_t *Peer)
+SBN_Status_t SBN_Filter_Remap(CFE_SB_MsgId_t *MsgIdPtr, SBN_PeerInterface_t *Peer, SBN_Filter_Direction_Enum_t Dir)
 {
     UT_GenStub_SetupReturnBuffer(SBN_Filter_Remap, SBN_Status_t);
 
     UT_GenStub_AddParam(SBN_Filter_Remap, CFE_SB_MsgId_t *, MsgIdPtr);
     UT_GenStub_AddParam(SBN_Filter_Remap, SBN_PeerInterface_t *, Peer);
+    UT_GenStub_AddParam(SBN_Filter_Remap, SBN_Filter_Direction_Enum_t, Dir);
 
     UT_GenStub_Execute(SBN_Filter_Remap, Basic, NULL);
 

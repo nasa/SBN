@@ -358,7 +358,11 @@ void Test_SBN_PSFP_PFP_FiltErr(void)
     BufD.NetBuf.BasePtr = PackBuf;
     BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    SubsBuf.Info.SubCnt = 4;
+    SubsBuf.SubList[0].MsgID = CFE_SB_ValueToMsgId(1);
+    SubsBuf.SubList[1].MsgID = CFE_SB_ValueToMsgId(2);
+    SubsBuf.SubList[2].MsgID = CFE_SB_ValueToMsgId(3);
+    SubsBuf.SubList[3].MsgID = CFE_SB_INVALID_MSG_ID;
+    SubsBuf.Info.SubCnt      = 4;
     strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
     UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
@@ -366,7 +370,7 @@ void Test_SBN_PSFP_PFP_FiltErr(void)
 
     UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_SUCCESS);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 3);
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 2);
 } /* end PSFP_PFP_FiltErr() */
 
 void Test_SBN_PSFP_PFP_MaxSub(void)
@@ -391,7 +395,8 @@ void Test_SBN_PSFP_PFP_MaxSub(void)
 
     UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, true), SBN_SUCCESS);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + SBN_MISSION_MAX_SUBS_PER_PEER);
+    /* Because all the MsgIDs were invalid this should not have updated the version */
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion);
 } /* end PSFP_PFP_AlreadySub() */
 
 void Test_SBN_PSFP_PFP_UnpackErr(void)
@@ -456,7 +461,11 @@ void Test_SBN_PSFP_Nominal(void)
     BufD.NetBuf.BasePtr = PackBuf;
     BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    SubsBuf.Info.SubCnt = 4;
+    SubsBuf.SubList[0].MsgID = CFE_SB_ValueToMsgId(1);
+    SubsBuf.SubList[1].MsgID = CFE_SB_ValueToMsgId(2);
+    SubsBuf.SubList[2].MsgID = CFE_SB_ValueToMsgId(3);
+    SubsBuf.SubList[3].MsgID = CFE_SB_ValueToMsgId(4);
+    SubsBuf.Info.SubCnt      = 4;
     strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
     UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
@@ -485,7 +494,11 @@ void Test_SBN_PUSFP_PUFP_FiltErr(void)
     BufD.NetBuf.BasePtr = PackBuf;
     BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    SubsBuf.Info.SubCnt = 4;
+    SubsBuf.SubList[0].MsgID = CFE_SB_ValueToMsgId(1);
+    SubsBuf.SubList[1].MsgID = CFE_SB_ValueToMsgId(2);
+    SubsBuf.SubList[2].MsgID = CFE_SB_ValueToMsgId(3);
+    SubsBuf.SubList[3].MsgID = CFE_SB_INVALID_MSG_ID;
+    SubsBuf.Info.SubCnt      = 4;
     strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
     UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 
@@ -493,7 +506,7 @@ void Test_SBN_PUSFP_PUFP_FiltErr(void)
 
     UtAssert_INT32_EQ(SBN_Subs_ProcessMsgFromPeer(PeerRec, &BufD, false), SBN_SUCCESS);
 
-    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 3);
+    UtAssert_UINT32_EQ(PeerRec->Priv.SubQ.CurrVersion, StartVersion + 2);
 } /* end PUSFP_PUFP_FiltErr() */
 
 void Test_SBN_PUSFP_IdentWarn(void)
@@ -541,7 +554,11 @@ void Test_SBN_PUSFP_Nominal(void)
     BufD.NetBuf.BasePtr = PackBuf;
     BufD.NetBuf.MaxSz   = sizeof(PackBuf);
 
-    SubsBuf.Info.SubCnt = 4;
+    SubsBuf.SubList[0].MsgID = CFE_SB_ValueToMsgId(1);
+    SubsBuf.SubList[1].MsgID = CFE_SB_ValueToMsgId(2);
+    SubsBuf.SubList[2].MsgID = CFE_SB_ValueToMsgId(3);
+    SubsBuf.SubList[3].MsgID = CFE_SB_ValueToMsgId(4);
+    SubsBuf.Info.SubCnt      = 4;
     strncpy(SubsBuf.Info.VersionHash, SBN_IDENT, sizeof(SubsBuf.Info.VersionHash));
     UT_SetDataBuffer(UT_KEY(SBN_Codec_UnpackPeerSubPayload), &SubsBuf, sizeof(SubsBuf), false);
 

@@ -118,7 +118,7 @@ static void Test_SBN_Inbound_ProcessMsg_AppMsg_FiltOut(void)
     UtAssert_INT32_EQ(SBN_Inbound_ProcessMsg(&BufD, PeerRec, SBN_APP_MSG), SBN_IF_EMPTY);
 } /* end ProcessPeerMsg_AppMsg_FiltOut() */
 
-static SBN_Status_t RecvFilter_Nominal(void *Data, SBN_Filter_Ctx_t *CtxPtr)
+static SBN_Status_t RecvFilter_Nominal(SBN_NetBufferDesc_t *NetBufD, const SBN_Filter_Ctx_t *CtxPtr)
 {
     return SBN_SUCCESS;
 } /* end RecvFilter_Nominal() */
@@ -166,7 +166,7 @@ static void Test_SBN_Inbound_ProcessMsg_AppMsg_Nominal(void)
 
     memset(&Filter_Empty, 0, sizeof(Filter_Empty));
     memset(&Filter_Nominal, 0, sizeof(Filter_Nominal));
-    Filter_Nominal.FilterRecv = RecvFilter_Nominal;
+    Filter_Nominal.FilterMessage = RecvFilter_Nominal;
 
     /* Filters[0].Recv is NULL, should skip */
     PeerPtr->Filters[0] = &Filter_Empty;
@@ -264,7 +264,7 @@ void Test_SBN_Inbound_ProcessMsg_Other(void)
     BufD.NetBuf.BasePtr = NetBuf;
     BufD.NetBuf.MaxSz   = sizeof(NetBuf);
 
-    UtAssert_INT32_EQ(SBN_Inbound_ProcessMsg(&BufD, PeerRec, SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_Inbound_ProcessMsg(&BufD, PeerRec, SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK), SBN_FINISHED);
 }
 
 void Test_SBN_Inbound_ForwardMsg(void)

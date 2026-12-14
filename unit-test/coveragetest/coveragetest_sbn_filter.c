@@ -47,11 +47,7 @@ void Test_SBN_Filter_Gatekeeper(void)
     UtAssert_INT32_EQ(SBN_Filter_Gatekeeper(&Msg, Peer, SBN_Filter_Direction_OUTBOUND), SBN_SUCCESS);
     UtAssert_INT32_EQ(SBN_Filter_Gatekeeper(&Msg, Peer, SBN_Filter_Direction_INBOUND), SBN_SUCCESS);
 
-    FilterInterfacePtr->CheckOutbound = SBN_UT_Gatekeeper_Stub;
-    FilterInterfacePtr->CheckInbound  = SBN_UT_Gatekeeper_Stub;
-
-    UtAssert_INT32_EQ(SBN_Filter_Gatekeeper(&Msg, Peer, SBN_Filter_Direction_INVALID), SBN_SUCCESS);
-    UtAssert_STUB_COUNT(SBN_UT_Gatekeeper_Stub, 0);
+    FilterInterfacePtr->CheckMessage = SBN_UT_Gatekeeper_Stub;
 
     UT_SetDeferredRetcode(UT_KEY(SBN_UT_Gatekeeper_Stub), 1, SBN_IF_EMPTY);
     UtAssert_INT32_EQ(SBN_Filter_Gatekeeper(&Msg, Peer, SBN_Filter_Direction_OUTBOUND), SBN_IF_EMPTY);
@@ -64,7 +60,7 @@ void Test_SBN_Filter_Gatekeeper(void)
     UtAssert_STUB_COUNT(SBN_UT_Gatekeeper_Stub, 4);
 }
 
-SBN_Status_t SBN_UT_Mutation_Stub(void *MsgBuf, SBN_Filter_Ctx_t *Context)
+SBN_Status_t SBN_UT_Mutation_Stub(SBN_NetBufferDesc_t *NetBufD, const SBN_Filter_Ctx_t *Context)
 {
     return UT_DEFAULT_IMPL(SBN_UT_Mutation_Stub);
 }
@@ -80,6 +76,7 @@ void Test_SBN_Filter_Mutation(void)
     SBN_BufferDesc_t     BufD;
     CFE_MSG_Message_t    Msg;
     SBN_PeerInterface_t *Peer = &SBN_AppData.PeerRecords[0].Intf;
+    uint8                DataBuf[SBN_PACKED_HDR_SZ + 10];
 
     memset(&BufD, 0, sizeof(BufD));
     memset(&Msg, 0, sizeof(Msg));
@@ -88,15 +85,18 @@ void Test_SBN_Filter_Mutation(void)
     Peer->Filters[0] = NULL;
     Peer->Filters[1] = FilterInterfacePtr;
 
+    /* Confirm sanity check - reject if buffer is not at least SBN_PACKED_HDR_SZ */
+    UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INVALID), SBN_ERROR);
+
+    BufD.NetBuf.BasePtr = DataBuf;
+    BufD.NetBuf.MaxSz   = sizeof(DataBuf);
+    BufD.NetBuf.TailPos = SBN_PACKED_HDR_SZ;
+
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INVALID), SBN_SUCCESS);
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INBOUND), SBN_SUCCESS);
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_OUTBOUND), SBN_SUCCESS);
 
-    FilterInterfacePtr->FilterRecv = SBN_UT_Mutation_Stub;
-    FilterInterfacePtr->FilterSend = SBN_UT_Mutation_Stub;
-
-    UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_INVALID), SBN_SUCCESS);
-    UtAssert_STUB_COUNT(SBN_UT_Mutation_Stub, 0);
+    FilterInterfacePtr->FilterMessage = SBN_UT_Mutation_Stub;
 
     UT_SetDeferredRetcode(UT_KEY(SBN_UT_Mutation_Stub), 1, SBN_IF_EMPTY);
     UtAssert_INT32_EQ(SBN_Filter_Mutation(&BufD, Peer, SBN_Filter_Direction_OUTBOUND), SBN_IF_EMPTY);
@@ -109,7 +109,7 @@ void Test_SBN_Filter_Mutation(void)
     UtAssert_STUB_COUNT(SBN_UT_Mutation_Stub, 4);
 }
 
-SBN_Status_t SBN_UT_RemapMID_Stub(CFE_SB_MsgId_t *FromToMidPtr, SBN_Filter_Ctx_t *Context)
+SBN_Status_t SBN_UT_RemapMID_Stub(CFE_SB_MsgId_t *FromToMidPtr, const SBN_Filter_Ctx_t *Context)
 {
     if (FromToMidPtr)
     {
@@ -136,17 +136,17 @@ void Test_SBN_Filter_Remap(void)
     Peer->Filters[0] = FilterInterfacePtr;
     Peer->Filters[1] = NULL;
 
-    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer, SBN_Filter_Direction_INBOUND), SBN_SUCCESS);
 
     FilterInterfacePtr->RemapMID = SBN_UT_RemapMID_Stub;
 
     UT_SetDataBuffer(UT_KEY(SBN_UT_RemapMID_Stub), &MsgIdMod, sizeof(MsgIdMod), false);
-    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer), SBN_SUCCESS);
+    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer, SBN_Filter_Direction_INBOUND), SBN_SUCCESS);
     UtAssert_UINT32_EQ(CFE_SB_MsgIdToValue(MsgId), CFE_SB_MsgIdToValue(MsgIdMod));
     UtAssert_STUB_COUNT(SBN_UT_RemapMID_Stub, 1);
 
     UT_SetDeferredRetcode(UT_KEY(SBN_UT_RemapMID_Stub), 1, SBN_ERROR);
-    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer), SBN_ERROR);
+    UtAssert_INT32_EQ(SBN_Filter_Remap(&MsgId, Peer, SBN_Filter_Direction_INBOUND), SBN_ERROR);
     UtAssert_STUB_COUNT(SBN_UT_RemapMID_Stub, 2);
 }
 
