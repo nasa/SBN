@@ -187,8 +187,9 @@ SBN_Status_t SBN_Subs_SetupLocalPipe(SBN_PeerRecord_t *PeerRec);
  *
  * @param[inout] PeerRec  The local peer record.
  * @param[inout] BufD     The buffer to use when creating the protocol message(s)
+ * @retval #SBN_SUCCESS on success
  */
-void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD);
+SBN_Status_t SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD);
 
 /*---------------------------------------------------------------------------*/
 /**
@@ -198,8 +199,9 @@ void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_Buffe
  * For peer subscriptions, it will propagate them to the local pipe.
  *
  * @param[inout] PeerRec  The local peer record.
+ * @retval #SBN_SUCCESS on success
  */
-void SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec);
+SBN_Status_t SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec);
 
 /*---------------------------------------------------------------------------*/
 /**

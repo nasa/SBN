@@ -677,6 +677,7 @@ void Test_SBN_Subs_UpdateConnectedPeerRemoteSubs(void)
     SBN_PeerRecord_t *PeerRec = &SBN_AppData.PeerRecords[0];
     SBN_BufferDesc_t  BufD;
     uint8             PackBuf[SBN_PACKED_SUB_SZ];
+    uint32            i;
 
     memset(&BufD, 0, sizeof(BufD));
     BufD.NetBuf.BasePtr = PackBuf;
@@ -689,13 +690,28 @@ void Test_SBN_Subs_UpdateConnectedPeerRemoteSubs(void)
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
 
     /* Add sub to sync */
+    /* Make it so there are more than will fit in a single message */
     BufD.NetBuf.TailPos = 0;
+    for (i = 0; i < SBN_MISSION_MAX_SUBS_PER_PEER + 2; ++i)
+    {
+        SBN_AppData.SubQ.Entries[SBN_AppData.SubQ.CurrVersion] =
+            (SBN_SubChange_t) { .IsSubscribe = true, .MsgId = CFE_SB_ValueToMsgId(i + 10) };
+        ++SBN_AppData.SubQ.CurrVersion;
+    }
+
+    /* Make the last entry an unsub, which requires a separate message */
     SBN_AppData.SubQ.Entries[SBN_AppData.SubQ.CurrVersion] =
-        (SBN_SubChange_t) { .IsSubscribe = true, .MsgId = CFE_SB_MSGID_WRAP_VALUE(0x5678) };
+        (SBN_SubChange_t) { .IsSubscribe = false, .MsgId = CFE_SB_MSGID_WRAP_VALUE(0x567a) };
     ++SBN_AppData.SubQ.CurrVersion;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
-    UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
+    UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion - 3);
     UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 1);
+
+    /* This should send another msg, up to the unsub entry */
+    BufD.NetBuf.TailPos = 0;
+    UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
+    UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion - 1);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 2);
 
     /* Remove sub to sync */
     BufD.NetBuf.TailPos = 0;
@@ -704,21 +720,21 @@ void Test_SBN_Subs_UpdateConnectedPeerRemoteSubs(void)
     ++SBN_AppData.SubQ.CurrVersion;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
     UtAssert_UINT32_EQ(PeerRec->Priv.PeerSentSubVersion, SBN_AppData.SubQ.CurrVersion);
-    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 2);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 3);
 
     /* Make things out of sync */
     BufD.NetBuf.TailPos              = 0;
     PeerRec->Priv.SubscriptionsSent  = false;
     SBN_AppData.SubQ.CurrVersion    += SBN_PLATFORM_SUBSCRIPTION_UPDATE_QUEUE_DEPTH * 2;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
-    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 3);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 4);
 
     /* Make things out of sync */
     BufD.NetBuf.TailPos              = 0;
     PeerRec->Priv.SubscriptionsSent  = true;
     SBN_AppData.SubQ.CurrVersion    += SBN_PLATFORM_SUBSCRIPTION_UPDATE_QUEUE_DEPTH * 2;
     UtAssert_VOIDCALL(SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, &BufD));
-    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 4);
+    UtAssert_STUB_COUNT(SBN_Outbound_SendToPeer, 5);
 
     /* fail to encode the message */
     /* in this case the local version should NOT increment, it should try again */
