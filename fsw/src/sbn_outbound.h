@@ -61,6 +61,23 @@ SBN_Status_t SBN_Outbound_ForwardMsg(SBN_BufferDesc_t *BufD, const CFE_SB_Buffer
 bool SBN_Outbound_IsScheduled(SBN_PeerRecord_t *PeerRec);
 
 /**
+ * Worker function - Check the SB pipe for this peer and process one message
+ *
+ * Reads the SB pipe for the peer, and if it is not empty, process the message
+ * and forward it to the peer if the filter indicates it should pass through.
+ *
+ * This is intended to be used with the worker tasks.
+ *
+ * @param[inout] PeerRec   The peer record structure
+ * @param[inout] BufD      The buffer to use for receiving messages
+ *
+ * @returns SBN status value
+ * @retval SBN_SUCCESS  if a message was successfully processed
+ * @retval SBN_FINISHED if there is nothing left to do (e.g. empty pipe)
+ */
+SBN_Status_t SBN_Outbound_ProcessAppPipe(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD);
+
+/**
  * Worker function - Move outbound data at peer scope
  *
  * Generates any outbound messages to the peer, including protocol messages

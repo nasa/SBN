@@ -126,7 +126,8 @@ void Test_SBN_Outbound_ServicePeer(void)
 
     memset(&BufD, 0, sizeof(BufD));
     memset(&SbBuf, 0, sizeof(SbBuf));
-    memset(&Msg, 0xA5, sizeof(Msg));
+    memset(&Msg, 0, sizeof(Msg));
+
     BufPtr = &SbBuf;
     MsgSz  = sizeof(SbBuf.Msg);
 
@@ -139,38 +140,111 @@ void Test_SBN_Outbound_ServicePeer(void)
 
     /* Valid buffer with no pipe/connection */
     PeerRec->Intf.Connected               = false;
-    PeerRec->Sched.OutboundAutoReschedule = false;
-    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
-
-    /* Now with a pipe/connection */
-    PeerRec->Intf.Connected               = true;
     PeerRec->Sched.OutboundAutoReschedule = true;
-    PeerRec->Intf.Pipe                    = CFE_SB_PIPEID_C(CFE_ResourceId_FromInteger(1));
-    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_NO_MESSAGE);
     UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
-    UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 0);
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 0);
 
+    /* Now with a pipe/connection but no protocol msg sent yet */
+    BufD.NetBuf.TailPos        = 0;
+    PeerRec->Intf.Connected    = true;
+    PeerRec->Priv.ProtoMsgSent = false;
+    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 0);
+
+    /* Now with a pipe/connection, fail to update subs */
+    BufD.NetBuf.TailPos        = 0;
+    PeerRec->Priv.ProtoMsgSent = true;
+    UT_SetDeferredRetcode(UT_KEY(SBN_Subs_UpdateConnectedPeerRemoteSubs), 1, SBN_ERROR);
+    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 0);
+
+    /* Update subs sent a message */
     BufD.NetBuf.TailPos = 0;
-    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_TIME_OUT);
+    UT_SetDeferredRetcode(UT_KEY(SBN_Subs_UpdateConnectedPeerRemoteSubs), 1, SBN_SUCCESS);
     UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
-    UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 0);
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 1);
 
+    /* Valid message to forward */
+    BufD.NetBuf.TailPos = 0;
+    PeerRec->Intf.Pipe  = CFE_SB_PIPEID_C(CFE_ResourceId_FromInteger(1));
+    UT_SetDefaultReturnValue(UT_KEY(SBN_Subs_UpdateConnectedPeerRemoteSubs), SBN_FINISHED);
+    UT_SetDataBuffer(UT_KEY(CFE_SB_ReceiveBuffer), &BufPtr, sizeof(BufPtr), false);
+    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
+    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 2, CFE_SB_NO_MESSAGE);
+    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 3));
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 2);
+
+    /* Error when forwarding a message */
     BufD.NetBuf.TailPos = 0;
     UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_BAD_ARGUMENT);
-    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 2));
+    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 3));
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 2);
+
+    /* Check polling mode, should not reschedule itself  */
+    PeerRec->Sched.OutboundAutoReschedule = false;
+    BufD.NetBuf.TailPos                   = 0;
+    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_NO_MESSAGE);
+    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 3));
+    UtAssert_STUB_COUNT(SBN_Worker_ScheduleJob, 2);
+}
+
+void Test_SBN_Outbound_ProcessAppPipe(void)
+{
+    START();
+
+    /* Test Case For:
+     * SBN_Status_t SBN_Outbound_ProcessAppPipe(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD);
+     */
+    SBN_PeerRecord_t *PeerRec = &SBN_AppData.PeerRecords[0];
+    SBN_BufferDesc_t  BufD;
+    CFE_SB_Buffer_t   SbBuf;
+    CFE_MSG_Message_t Msg;
+    CFE_SB_Buffer_t  *BufPtr;
+    CFE_MSG_Size_t    MsgSz;
+    uint8             NetBuf[SBN_PACKED_HDR_SZ + 16];
+
+    memset(&BufD, 0, sizeof(BufD));
+    memset(&SbBuf, 0, sizeof(SbBuf));
+    memset(&Msg, 0xA5, sizeof(Msg));
+    BufPtr = &SbBuf;
+    MsgSz  = sizeof(SbBuf.Msg);
+
+    BufD.NetBuf.MaxSz   = sizeof(NetBuf);
+    BufD.NetBuf.BasePtr = NetBuf;
+    BufD.NetBuf.TailPos = SBN_PACKED_HDR_SZ;
+
+    /* SB pipe is empty, nothing to do */
+    BufD.NetBuf.TailPos = 0;
+    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_NO_MESSAGE);
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_FINISHED);
     UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 0);
 
+    /* Also empty pipe */
+    BufD.NetBuf.TailPos = 0;
+    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_TIME_OUT);
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_FINISHED);
+    UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 0);
+
+    /* Other failure of CFE_SB_ReceiveBuffer */
+    BufD.NetBuf.TailPos = 0;
+    UT_SetDeferredRetcode(UT_KEY(CFE_SB_ReceiveBuffer), 1, CFE_SB_BAD_ARGUMENT);
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_ERROR);
+    UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 0);
+
+    /* Valid message, filter passes through */
     BufD.NetBuf.TailPos = 0;
     UT_SetDataBuffer(UT_KEY(CFE_SB_ReceiveBuffer), &BufPtr, sizeof(BufPtr), false);
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
-    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 1));
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 1);
 
-    BufD.NetBuf.TailPos = 0;
+    /* Valid message, Filtered out */
+    BufD.NetBuf.TailPos                   = 0;
+    PeerRec->Sched.OutboundAutoReschedule = false;
     UT_SetDataBuffer(UT_KEY(CFE_SB_ReceiveBuffer), &BufPtr, sizeof(BufPtr), false);
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
     UT_SetDeferredRetcode(UT_KEY(SBN_Filter_Gatekeeper), 1, SBN_IF_EMPTY);
-    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 1));
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_SUCCESS);
     UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 1);
 
     /* Failure to send */
@@ -178,9 +252,17 @@ void Test_SBN_Outbound_ServicePeer(void)
     IfOpsPtr->Send      = SBN_UT_SendErr;
     UT_SetDataBuffer(UT_KEY(CFE_SB_ReceiveBuffer), &BufPtr, sizeof(BufPtr), false);
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
-    UtAssert_VOIDCALL(SBN_Outbound_ServicePeer(PeerRec, &BufD, 1));
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_ERROR);
     UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendErrCnt, 1);
     IfOpsPtr->Send = Send_Nominal;
+
+    /* Failure in filter */
+    BufD.NetBuf.TailPos = 0;
+    UT_SetDataBuffer(UT_KEY(CFE_SB_ReceiveBuffer), &BufPtr, sizeof(BufPtr), false);
+    UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
+    UT_SetDeferredRetcode(UT_KEY(SBN_Filter_Gatekeeper), 1, SBN_ERROR);
+    UtAssert_INT32_EQ(SBN_Outbound_ProcessAppPipe(PeerRec, &BufD), SBN_ERROR);
+    UtAssert_UINT16_EQ(PeerRec->Intf.Counts.SendCnt, 1);
 }
 
 void Test_SBN_Outbound_PollCycle(void)
@@ -221,6 +303,7 @@ void UtTest_Setup(void)
     ADD_TEST(SBN_Outbound_SendToPeer);
     ADD_TEST(SBN_Outbound_IsScheduled);
     ADD_TEST(SBN_Outbound_ServicePeer);
+    ADD_TEST(SBN_Outbound_ProcessAppPipe);
     ADD_TEST(SBN_Outbound_ForwardMsg);
     ADD_TEST(SBN_Outbound_PollCycle);
 }

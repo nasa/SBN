@@ -157,18 +157,79 @@ SBN_Status_t SBN_Outbound_ForwardMsg(SBN_BufferDesc_t *BufD, const CFE_SB_Buffer
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, int32 MsgLim)
+SBN_Status_t SBN_Outbound_ProcessAppPipe(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
 {
     const CFE_SB_Buffer_t *BufPtr;
-    int32                  TimeOut;
     CFE_Status_t           CFE_Status;
     SBN_Status_t           SBN_Status;
-    bool                   IsOK;
-    SBN_NetBufferDesc_t    OrigNetBuffer;
-    SBN_PeerInterface_t   *Peer = SBN_Peer_GetIntfData(PeerRec);
+    int32                  TimeOut;
 
-    IsOK   = Peer->Connected;
-    BufPtr = NULL;
+    SBN_PeerInterface_t *Peer = SBN_Peer_GetIntfData(PeerRec);
+
+    if (PeerRec->Sched.OutboundAutoReschedule)
+    {
+        /* Emulate a dedicated task by pending on the pipe, but not forever */
+        /* Notably this needs to pause looking for data to check subscriptions */
+        TimeOut = SBN_PLATFORM_WORKER_WAIT_TIME_MSEC;
+    }
+    else
+    {
+        /* A normal Poll */
+        TimeOut = CFE_SB_POLL;
+    }
+
+    CFE_Status = CFE_SB_ReceiveBuffer((CFE_SB_Buffer_t **)&BufPtr, Peer->Pipe, TimeOut);
+    if (CFE_Status == CFE_SUCCESS)
+    {
+        /* We can apply a gatekeeper filter immediately, as it is read-only */
+        SBN_Status = SBN_Filter_Gatekeeper(&BufPtr->Msg, Peer, SBN_Filter_Direction_OUTBOUND);
+        if (SBN_Status == SBN_SUCCESS)
+        {
+            SBN_Status = SBN_Outbound_ForwardMsg(BufD, BufPtr, Peer);
+        }
+        else if (SBN_Status == SBN_IF_EMPTY)
+        {
+            /* The filter indicated the message should be dropped.  Do nothing. */
+            SBN_Status = SBN_SUCCESS;
+        }
+    }
+    else if (CFE_Status == CFE_SB_TIME_OUT || CFE_Status == CFE_SB_NO_MESSAGE)
+    {
+        /* These two status codes are acceptable, anything else is a problem */
+        SBN_Status = SBN_FINISHED;
+    }
+    else
+    {
+        SBN_Status = SBN_ERROR;
+    }
+
+    return SBN_Status;
+}
+
+/*----------------------------------------------------------------
+ *
+ * Application-scope internal function
+ * See description in header file for argument/return detail
+ *
+ *-----------------------------------------------------------------*/
+void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, int32 MsgLim)
+{
+    SBN_Status_t        SBN_Status;
+    bool                IsOK;
+    SBN_NetBufferDesc_t OrigNetBuffer;
+
+    enum
+    {
+        SBN_OUTBOUND_START            = 0,
+        SBN_OUTBOUND_CHECK_CONNECTION = 1,
+        SBN_OUTBOUND_SYNC_SUBS        = 2,
+        SBN_OUTBOUND_CHECK_PIPE       = 3,
+        SBN_OUTBOUND_READ_PIPE        = 4,
+        SBN_OUTBOUND_DONE             = 5
+    } ServiceState;
+
+    IsOK         = true;
+    ServiceState = SBN_OUTBOUND_START;
 
     /* Reserve space at the beginning of the buffer for the (future) SBN header */
     if (SBN_NetBuffer_GetAvail(&BufD->NetBuf) < SBN_PACKED_HDR_SZ)
@@ -182,68 +243,56 @@ void SBN_Outbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD,
     /* Save this so it can be restored later */
     OrigNetBuffer = BufD->NetBuf;
 
-    /* First take care of connection maintenance - subscription sync and protocol messages */
-    /* This is done independently of whether the connection is ready for data */
-    SBN_Connection_CheckPeer(PeerRec, BufD);
-    if (IsOK)
-    {
-        /* Reset buffer in case CheckPeer sent something */
-        BufD->NetBuf = OrigNetBuffer;
-
-        SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, BufD);
-
-        /* Confirm that the local pipe is OK before trying to read it.
-         * This is not really an error if false, just means the management
-         * task has work to do.  Notably this will prevent re-scheduling
-         * until the main task runs and does its thing. */
-        IsOK = CFE_RESOURCEID_TEST_DEFINED(Peer->Pipe);
-    }
-
     /* Now move on to data passing */
-    if (PeerRec->Sched.OutboundAutoReschedule)
+    while (ServiceState != SBN_OUTBOUND_DONE && MsgLim > 0)
     {
-        /* Emulate a dedicated task by pending on the pipe, but not forever */
-        /* Notably this needs to pause looking for data to check subscriptions */
-        TimeOut = SBN_PLATFORM_WORKER_WAIT_TIME_MSEC;
-    }
-    else
-    {
-        /* A normal Poll */
-        TimeOut = CFE_SB_POLL;
-    }
+        BufD->NetBuf = OrigNetBuffer; /* always reset the buffer on each pass */
+        SBN_Status   = SBN_FINISHED;
 
-    while (MsgLim > 0 && IsOK)
-    {
-        --MsgLim;
-
-        BufD->NetBuf = OrigNetBuffer;
-
-        CFE_Status = CFE_SB_ReceiveBuffer((CFE_SB_Buffer_t **)&BufPtr, Peer->Pipe, TimeOut);
-        if (CFE_Status != CFE_SUCCESS)
+        switch (ServiceState)
         {
-            /* These two status codes are acceptable, anything else is a problem */
-            IsOK = (CFE_Status == CFE_SB_TIME_OUT || CFE_Status == CFE_SB_NO_MESSAGE);
+            case SBN_OUTBOUND_CHECK_CONNECTION:
+                /* This may send heartbeats or announcements to the peer */
+                /* This is done independently of whether the connection is ready for data */
+                SBN_Connection_CheckPeer(PeerRec, BufD);
+                IsOK = (PeerRec->Intf.Connected && PeerRec->Priv.ProtoMsgSent);
+                break;
+
+            case SBN_OUTBOUND_SYNC_SUBS:
+                SBN_Status = SBN_Subs_UpdateConnectedPeerRemoteSubs(PeerRec, BufD);
+                IsOK       = (SBN_Status == SBN_SUCCESS || SBN_Status == SBN_FINISHED);
+                break;
+
+            case SBN_OUTBOUND_CHECK_PIPE:
+                /* Confirm that the local pipe is OK before trying to read it.
+                 * This is not really an error if false, just means the management
+                 * task has work to do.  Notably this will prevent re-scheduling
+                 * until the main task runs and does its thing. */
+                IsOK = CFE_RESOURCEID_TEST_DEFINED(PeerRec->Intf.Pipe);
+                break;
+
+            case SBN_OUTBOUND_READ_PIPE:
+                SBN_Status = SBN_Outbound_ProcessAppPipe(PeerRec, BufD);
+                IsOK       = (SBN_Status == SBN_SUCCESS || SBN_Status == SBN_FINISHED);
+                break;
+
+            default:
+                /* This exists just to satisfy the default case requirement */
+                break;
+        }
+
+        if (!IsOK)
+        {
             break;
         }
 
-        /* We can apply a gatekeeper filter immediately, as it is read-only */
-        SBN_Status = SBN_Filter_Gatekeeper(&BufPtr->Msg, Peer, SBN_Filter_Direction_OUTBOUND);
-        if (SBN_Status == SBN_SUCCESS)
+        if (SBN_Status == SBN_FINISHED)
         {
-            SBN_Status = SBN_Outbound_ForwardMsg(BufD, BufPtr, Peer);
+            ++ServiceState;
         }
-
-        if (SBN_Status == SBN_IF_EMPTY)
+        else
         {
-            /* just drop it */
-            continue;
-        }
-
-        if (SBN_Status != SBN_SUCCESS)
-        {
-            /* something else wrong */
-            IsOK = false;
-            break;
+            --MsgLim;
         }
     }
 

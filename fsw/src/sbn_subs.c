@@ -197,8 +197,7 @@ SBN_Status_t SBN_SendSubsRequests(void)
  * This can be a single subscribe or unsubscribe event
  *
  *-----------------------------------------------------------------*/
-static SBN_Status_t
-SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, const SBN_SubChange_t *SubChange, SBN_PeerRecord_t *PeerRec)
+static SBN_Status_t SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, bool IsSubscribe, SBN_PeerRecord_t *PeerRec)
 {
     /* This is just a normal subscription msg with only one entry filled out */
     SBN_AppMsg_PeerSub_Payload_t *Buf;
@@ -208,9 +207,6 @@ SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, const SBN_SubChange_t *SubChan
     Buf = &BufD->ProtoMsg.PeerSub;
 
     strncpy(Buf->Info.VersionHash, SBN_IDENT, sizeof(Buf->Info.VersionHash));
-    Buf->SubList[0].MsgID = SubChange->MsgId;
-    Buf->SubList[0].QoS   = SubChange->QoS;
-    Buf->Info.SubCnt      = 1;
 
     PackSz =
         SBN_Codec_PackPeerSubPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf), SBN_NetBuffer_GetAvail(&BufD->NetBuf), Buf);
@@ -227,7 +223,7 @@ SBN_Subs_SendChangeToPeer(SBN_BufferDesc_t *BufD, const SBN_SubChange_t *SubChan
                SBN_Peer_GetSpacecraftID(PeerRec),
                SBN_Peer_GetProcessorID(PeerRec));
 
-    if (SubChange->IsSubscribe)
+    if (IsSubscribe)
     {
         MsgType = SBN_SUB_MSG;
     }
@@ -632,10 +628,20 @@ void SBN_Subs_UpdateDisconnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
  *-----------------------------------------------------------------*/
 SBN_Status_t SBN_Subs_IncrementPeerSubVersion(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec)
 {
-    SBN_SubChange_t *ChangePtr;
-    SBN_Status_t     SBN_Status;
+    SBN_SubChange_t              *ChangePtr;
+    SBN_AppMsg_PeerSub_Payload_t *Buf;
+    SBN_AppMsg_PeerSub_Entry_t   *Entry;
+    SBN_Status_t                  SBN_Status;
+    uint32                        NextUpdate;
+    bool                          IsSubscribe;
 
-    ChangePtr = SBN_Subs_GetPrevChangeEntry(&SBN_AppData.SubQ, PeerRec->Priv.PeerSentSubVersion);
+    Buf        = &BufD->ProtoMsg.PeerSub;
+    Entry      = Buf->SubList;
+    NextUpdate = PeerRec->Priv.PeerSentSubVersion;
+
+    Buf->Info.SubCnt = 0;
+
+    ChangePtr = SBN_Subs_GetPrevChangeEntry(&SBN_AppData.SubQ, NextUpdate);
     if (ChangePtr == NULL)
     {
         /* This means the peer is too far out of sync to do an incremental update */
@@ -643,12 +649,31 @@ SBN_Status_t SBN_Subs_IncrementPeerSubVersion(SBN_BufferDesc_t *BufD, SBN_PeerRe
     }
     else
     {
-        SBN_Status = SBN_Subs_SendChangeToPeer(BufD, ChangePtr, PeerRec);
+        IsSubscribe = ChangePtr->IsSubscribe;
 
+        /* Collect as many messages of the same type */
+        while (Buf->Info.SubCnt < SBN_MISSION_MAX_SUBS_PER_PEER)
+        {
+            Entry->MsgID = ChangePtr->MsgId;
+            Entry->QoS   = ChangePtr->QoS;
+            ++Buf->Info.SubCnt;
+            ++Entry;
+            ++NextUpdate;
+
+            /* NOTE: this will return NULL once it catches up to the current */
+            ChangePtr = SBN_Subs_GetPrevChangeEntry(&SBN_AppData.SubQ, NextUpdate);
+            if (ChangePtr == NULL || ChangePtr->IsSubscribe != IsSubscribe)
+            {
+                /* The end of what we can add to this message */
+                break;
+            }
+        }
+
+        SBN_Status = SBN_Subs_SendChangeToPeer(BufD, IsSubscribe, PeerRec);
         if (SBN_Status == SBN_SUCCESS)
         {
-            /* incremental update worked, increment version one step */
-            ++PeerRec->Priv.PeerSentSubVersion;
+            /* incremental update worked, increment version */
+            PeerRec->Priv.PeerSentSubVersion = NextUpdate;
         }
     }
 
@@ -802,38 +827,31 @@ SBN_Status_t SBN_Subs_SetupLocalPipe(SBN_PeerRecord_t *PeerRec)
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
+SBN_Status_t SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
 {
     SBN_Status_t SBN_Status;
-    uint32       LastVersion;
 
-    while (PeerRec->Priv.PeerSentSubVersion != SBN_AppData.SubQ.CurrVersion)
+    if (PeerRec->Priv.PeerSentSubVersion == SBN_AppData.SubQ.CurrVersion)
     {
-        LastVersion = PeerRec->Priv.PeerSentSubVersion;
-
-        if (PeerRec->Priv.SubscriptionsSent)
-        {
-            /* First try to send an incremental update to the peer */
-            SBN_Status = SBN_Subs_IncrementPeerSubVersion(BufD, PeerRec);
-        }
-        else
-        {
-            SBN_Status = SBN_SUBS_NOT_SYNCED;
-        }
-
-        if (SBN_Status == SBN_SUBS_NOT_SYNCED)
-        {
-            /* incremental update not possible, do full update */
-            SBN_Subs_SendLocalToPeer(PeerRec, BufD);
-        }
-
-        /* Note - if either of the above functions worked, it should have updated PeerSentSubVersion */
-        if (PeerRec->Priv.PeerSentSubVersion == LastVersion)
-        {
-            /* no update was possible, something is broken, do not try endlessly */
-            break;
-        }
+        SBN_Status = SBN_FINISHED;
     }
+    else if (PeerRec->Priv.SubscriptionsSent)
+    {
+        /* First try to send an incremental update to the peer */
+        SBN_Status = SBN_Subs_IncrementPeerSubVersion(BufD, PeerRec);
+    }
+    else
+    {
+        SBN_Status = SBN_SUBS_NOT_SYNCED;
+    }
+
+    if (SBN_Status == SBN_SUBS_NOT_SYNCED)
+    {
+        /* incremental update not possible, do full update */
+        SBN_Status = SBN_Subs_SendLocalToPeer(PeerRec, BufD);
+    }
+
+    return SBN_Status;
 }
 
 /*----------------------------------------------------------------
@@ -842,7 +860,7 @@ void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_Buffe
  * See description in header file for argument/return detail
  *
  *-----------------------------------------------------------------*/
-void SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
+SBN_Status_t SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
 {
     SBN_Status_t SBN_Status;
 
@@ -862,6 +880,8 @@ void SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
         /* try to apply an incremental update to our local pipe */
         SBN_Status = SBN_Subs_IncrementLocalPipeSubVersion(PeerRec);
     }
+
+    return SBN_Status;
 }
 
 /*----------------------------------------------------------------

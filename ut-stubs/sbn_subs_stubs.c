@@ -76,6 +76,22 @@ SBN_SubChange_t *SBN_Subs_GetPrevChangeEntry(SBN_SubJournal_t *Journal, uint32 V
 
 /*
  * ----------------------------------------------------
+ * Generated stub function for SBN_Subs_IsPeerSynced()
+ * ----------------------------------------------------
+ */
+bool SBN_Subs_IsPeerSynced(const SBN_PeerRecord_t *PeerRec)
+{
+    UT_GenStub_SetupReturnBuffer(SBN_Subs_IsPeerSynced, bool);
+
+    UT_GenStub_AddParam(SBN_Subs_IsPeerSynced, const SBN_PeerRecord_t *, PeerRec);
+
+    UT_GenStub_Execute(SBN_Subs_IsPeerSynced, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Subs_IsPeerSynced, bool);
+}
+
+/*
+ * ----------------------------------------------------
  * Generated stub function for SBN_Subs_PollCycle()
  * ----------------------------------------------------
  */
@@ -186,11 +202,15 @@ void SBN_Subs_SynchronizeAllPeers(void)
  * Generated stub function for SBN_Subs_UpdateConnectedPeerLocalSubs()
  * ----------------------------------------------------
  */
-void SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
+SBN_Status_t SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
 {
+    UT_GenStub_SetupReturnBuffer(SBN_Subs_UpdateConnectedPeerLocalSubs, SBN_Status_t);
+
     UT_GenStub_AddParam(SBN_Subs_UpdateConnectedPeerLocalSubs, SBN_PeerRecord_t *, PeerRec);
 
     UT_GenStub_Execute(SBN_Subs_UpdateConnectedPeerLocalSubs, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Subs_UpdateConnectedPeerLocalSubs, SBN_Status_t);
 }
 
 /*
@@ -198,12 +218,16 @@ void SBN_Subs_UpdateConnectedPeerLocalSubs(SBN_PeerRecord_t *PeerRec)
  * Generated stub function for SBN_Subs_UpdateConnectedPeerRemoteSubs()
  * ----------------------------------------------------
  */
-void SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
+SBN_Status_t SBN_Subs_UpdateConnectedPeerRemoteSubs(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD)
 {
+    UT_GenStub_SetupReturnBuffer(SBN_Subs_UpdateConnectedPeerRemoteSubs, SBN_Status_t);
+
     UT_GenStub_AddParam(SBN_Subs_UpdateConnectedPeerRemoteSubs, SBN_PeerRecord_t *, PeerRec);
     UT_GenStub_AddParam(SBN_Subs_UpdateConnectedPeerRemoteSubs, SBN_BufferDesc_t *, BufD);
 
     UT_GenStub_Execute(SBN_Subs_UpdateConnectedPeerRemoteSubs, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(SBN_Subs_UpdateConnectedPeerRemoteSubs, SBN_Status_t);
 }
 
 /*
