@@ -17,3 +17,8 @@ set(SBN_PLATFORM_CONFIG_FILE_LIST
 )
 
 generate_configfile_set(${SBN_PLATFORM_CONFIG_FILE_LIST})
+
+# just in case the modules have per-arch setup
+foreach(SBNMOD ${MISSION_SBN_MODULELIST})
+  include(${${SBNMOD}_MISSION_DIR}/arch_build.cmake OPTIONAL)
+endforeach()

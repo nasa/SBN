@@ -55,39 +55,6 @@ else()
   )
 endif()
 
-set(SBNMOD_sbn_udp_PATH_MAP ${CMAKE_CURRENT_SOURCE_DIR}/modules/protocol/udp)
-set(SBNMOD_sbn_f_remap_PATH_MAP ${CMAKE_CURRENT_SOURCE_DIR}/modules/filter/remap)
-
-# Now search for requested modules
-set(SBNMOD_MISSING_COUNT 0)
-set(SBNMOD_FULL_LIST)
-foreach(SBNMOD ${MISSION_SBN_MODULELIST} ${EXTRA_SBN_MODULELIST_${TARGETSYSTEM}})
-  set (SBNMODFOUND ${SBNMOD_${SBNMOD}_PATH_MAP})
-  if (NOT SBNMODFOUND)
-    foreach(SBNMODSRC ${${SBNMOD}_SEARCH_PATH} ${MISSION_MODULE_SEARCH_PATH})
-      if (NOT IS_ABSOLUTE "${SBNMODSRC}")
-        set(SBNMODSRC "${MISSION_SOURCE_DIR}/${SBNMODSRC}")
-      endif()
-      if(IS_DIRECTORY "${SBNMODSRC}/${SBNMOD}")
-        set(SBNMODFOUND "${SBNMODSRC}/${SBNMOD}")
-        break()
-      endif()
-    endforeach()
-  endif()
-  if (SBNMODFOUND)
-    get_filename_component(${SBNMOD}_MISSION_DIR "${SBNMODFOUND}" ABSOLUTE)
-    list(APPEND SBNMOD_FULL_LIST ${SBNMOD})
-    message(STATUS "SBN Module '${SBNMOD}' found at ${${SBNMOD}_MISSION_DIR}")
-  else()
-    message("** SBN Module ${SBNMOD} NOT found **")
-    math(EXPR SBNMOD_MISSING_COUNT "${SBNMOD_MISSING_COUNT} + 1")
-  endif()
-endforeach()
-
-if (SBNMOD_MISSING_COUNT GREATER 0)
-  message(FATAL_ERROR "Missing SBN modules")
-endif()
-
 # Create the main SBN app module FIRST (before any SBN submodules)
 # it is OK that the object libs are not defined yet
 add_cfe_app(sbn
@@ -106,7 +73,10 @@ function(add_cfe_app APP_NAME APP_SRC_FILES)
 endfunction(add_cfe_app)
 
 # Now add all the submodules.  Each of these should call add_sbn_module in some way
-foreach(SBNMOD ${SBNMOD_FULL_LIST})
+# Theoretically the set of modules on this platform could
+# be a subset of the ones selected at the mission scope.
+# For now, just link in all selected sbn modules
+foreach(SBNMOD ${MISSION_SBN_MODULELIST})
   add_subdirectory(${${SBNMOD}_MISSION_DIR} modules/${SBNMOD})
 endforeach()
 
