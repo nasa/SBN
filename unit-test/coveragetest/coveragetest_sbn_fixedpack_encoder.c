@@ -280,33 +280,31 @@ void Test_SBN_Codec_PackSbMsgPayload(void)
      * size_t SBN_Codec_PackSbMsgPayload(void *PayloadPtr, size_t PayloadSize, const CFE_MSG_Message_t *MsgHdr, const
      * CFE_SB_Buffer_t *BufPtr);
      */
-    uint8             NetBuf[256];
-    CFE_SB_Buffer_t   Buf;
-    CFE_MSG_Message_t MsgHdr;
-    CFE_MSG_Size_t    MsgSz;
+    uint8           NetBuf[256];
+    CFE_SB_Buffer_t Buf;
+    CFE_MSG_Size_t  MsgSz;
 
     memset(&Buf, 0xAA, sizeof(Buf));
-    memset(&MsgHdr, 0xBB, sizeof(MsgHdr));
 
     MsgSz = sizeof(Buf);
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
 
     UtAssert_EQ(size_t,
-                SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &MsgHdr, &Buf),
+                SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &Buf),
                 sizeof(Buf) - sizeof(CFE_MSG_Message_t));
     UtAssert_UINT8_EQ(NetBuf[0], 0xAA);
 
     /* Failed, too small */
-    MsgSz = sizeof(MsgHdr) - 1;
+    MsgSz = sizeof(CFE_MSG_Message_t) - 1;
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
 
-    UtAssert_EQ(size_t, SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &MsgHdr, &Buf), 0);
+    UtAssert_EQ(size_t, SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &Buf), 0);
 
     /* Failed, too big */
-    MsgSz = sizeof(MsgHdr) + sizeof(NetBuf) + 1;
+    MsgSz = sizeof(CFE_MSG_Message_t) + sizeof(NetBuf) + 1;
     UT_SetDataBuffer(UT_KEY(CFE_MSG_GetSize), &MsgSz, sizeof(MsgSz), false);
 
-    UtAssert_EQ(size_t, SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &MsgHdr, &Buf), 0);
+    UtAssert_EQ(size_t, SBN_Codec_PackSbMsgPayload(NetBuf, sizeof(NetBuf), &Buf), 0);
 }
 
 void UT_Setup(void)

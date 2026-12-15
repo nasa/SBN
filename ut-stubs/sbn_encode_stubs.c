@@ -111,16 +111,12 @@ size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Mes
  * Generated stub function for SBN_Codec_PackSbMsgPayload()
  * ----------------------------------------------------
  */
-size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
-                                  size_t                   PayloadSize,
-                                  const CFE_MSG_Message_t *MsgHdr,
-                                  const CFE_SB_Buffer_t   *BufPtr)
+size_t SBN_Codec_PackSbMsgPayload(void *PayloadPtr, size_t PayloadSize, const CFE_SB_Buffer_t *BufPtr)
 {
     UT_GenStub_SetupReturnBuffer(SBN_Codec_PackSbMsgPayload, size_t);
 
     UT_GenStub_AddParam(SBN_Codec_PackSbMsgPayload, void *, PayloadPtr);
     UT_GenStub_AddParam(SBN_Codec_PackSbMsgPayload, size_t, PayloadSize);
-    UT_GenStub_AddParam(SBN_Codec_PackSbMsgPayload, const CFE_MSG_Message_t *, MsgHdr);
     UT_GenStub_AddParam(SBN_Codec_PackSbMsgPayload, const CFE_SB_Buffer_t *, BufPtr);
 
     UT_GenStub_Execute(SBN_Codec_PackSbMsgPayload, Basic, UT_DefaultHandler_SBN_Codec_PackSbMsgPayload);

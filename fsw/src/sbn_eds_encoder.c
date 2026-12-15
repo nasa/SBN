@@ -558,7 +558,6 @@ size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Mes
     EdsLib_Id_t EdsId;
 
     EdsId = EDSLIB_MAKE_ID(EDS_INDEX(CFE_HDR), EdsContainer_CFE_HDR_Message_DATADICTIONARY);
-    ;
 
     return SBN_Codec_EdsPackObject(EdsId, OutMsg, OutSize, InputMsg, sizeof(*InputMsg));
 }
@@ -569,10 +568,7 @@ size_t SBN_Codec_PackSbMsgHeader(void *OutMsg, size_t OutSize, const CFE_MSG_Mes
  * See description in declaration for argument/return detail
  *
  *-----------------------------------------------------------------*/
-size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
-                                  size_t                   PayloadSize,
-                                  const CFE_MSG_Message_t *MsgHdr,
-                                  const CFE_SB_Buffer_t   *BufPtr)
+size_t SBN_Codec_PackSbMsgPayload(void *PayloadPtr, size_t PayloadSize, const CFE_SB_Buffer_t *BufPtr)
 {
     EdsLib_Id_t                    HdrEdsId;
     EdsLib_DataTypeDB_TypeInfo_t   HdrInfo;
@@ -583,9 +579,12 @@ size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
     EdsLib_SizeInfo_t              ProcessedSize;
     uint8                         *MsgStart;
     size_t                         PackSz;
+    const CFE_MSG_Message_t       *MsgHdr;
     const EdsLib_DatabaseObject_t *EDS_DB = CFE_Config_GetObjPointer(CFE_CONFIGID_MISSION_EDS_DB);
 
     memset(&MsgMaxSize, 0, sizeof(MsgMaxSize));
+    MsgHdr = &BufPtr->Msg;
+
     EdsStatus = EDSLIB_FAILURE; /* placeholder */
 
     /* We always have a definition for the header, even in pass through */

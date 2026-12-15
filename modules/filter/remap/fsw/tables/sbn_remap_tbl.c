@@ -23,11 +23,6 @@
 SBN_RemapTbl_t SBN_RemapTbl =
 {
     .RemapDefaultFlag = SBN_REMAP_DEFAULT_SEND,
-
-    .Entries =
-    {
-        { .ProcessorID = 3, .SpacecraftID = 0x42, .FromMID = CFE_SB_MSGID_WRAP_VALUE(0x0882), .ToMID = CFE_SB_MSGID_WRAP_VALUE(0x0883) }
-    }
 }; /* end SBN_RemapTbl */
 
 CFE_TBL_FILEDEF(SBN_RemapTbl, SBN.RemapTbl, SBN Remap Table, sbn_remap_tbl.tbl)

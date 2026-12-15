@@ -184,22 +184,13 @@ bool SBN_UnpackMsg(void               *SBNBuf,
         *ProcessorIDPtr  = MetaData.ProcessorID;
         *SpacecraftIDPtr = MetaData.SpacecraftID;
 
-        if (BufD != NULL)
+        if (BufD != NULL && InputBuf != BufD->NetBuf.BasePtr)
         {
-            if (InputBuf != BufD->NetBuf.BasePtr)
-            {
-                /* Copy the message payload into our own buffer, because we will
-                 * lose the temp buffer that the protocol has provided here.  This
-                 * is inefficient - the protocol should be updated to use the
-                 * provided buffer which allows us to skip this copy */
-                memcpy(BufD->NetBuf.BasePtr, InputBuf, InputSz);
-            }
-
-            /* Adjust the buffer size.  In the inbound direction,
-             * the "Max" now refers to the actual data retrieved from the net,
-             * and the "Tail" refers to the point which has been decoded */
-            BufD->NetBuf.MaxSz   = InputSz;
-            BufD->NetBuf.TailPos = UnpackSz;
+            /* Copy the message payload into our own buffer, because we will
+             * lose the temp buffer that the protocol has provided here.  This
+             * is inefficient - the protocol should be updated to use the
+             * provided buffer which allows us to skip this copy */
+            memcpy(BufD->NetBuf.BasePtr, InputBuf, InputSz);
         }
 
         UnpackSz = InputSz;

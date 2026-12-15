@@ -488,28 +488,28 @@ size_t SBN_Codec_UnpackSbMsgPayload(CFE_SB_Buffer_t        **OutBufPtr,
  * See description in declaration for argument/return detail
  *
  *-----------------------------------------------------------------*/
-size_t SBN_Codec_PackSbMsgPayload(void                    *PayloadPtr,
-                                  size_t                   PayloadSize,
-                                  const CFE_MSG_Message_t *MsgHdr,
-                                  const CFE_SB_Buffer_t   *BufPtr)
+size_t SBN_Codec_PackSbMsgPayload(void *PayloadPtr, size_t PayloadSize, const CFE_SB_Buffer_t *BufPtr)
 {
     CFE_MSG_Size_t FullMsgSize;
     size_t         PackSz;
+    size_t         PackOffset;
 
-    CFE_MSG_GetSize(MsgHdr, &FullMsgSize);
+    /* The header has already been packed, start immediately after */
+    PackOffset = sizeof(CFE_MSG_Message_t);
+    CFE_MSG_GetSize(&BufPtr->Msg, &FullMsgSize);
 
-    if (FullMsgSize <= sizeof(*MsgHdr))
+    if (FullMsgSize <= PackOffset)
     {
         PackSz = 0;
     }
     else
     {
-        PackSz = FullMsgSize - sizeof(*MsgHdr);
+        PackSz = FullMsgSize - PackOffset;
 
         if (PackSz <= PayloadSize)
         {
             /* copy the payload into the buffer verbatim */
-            memcpy(PayloadPtr, &BufPtr->RawData[sizeof(*MsgHdr)], PackSz);
+            memcpy(PayloadPtr, &BufPtr->RawData[PackOffset], PackSz);
         }
         else
         {

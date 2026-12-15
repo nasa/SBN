@@ -234,6 +234,16 @@ typedef struct SBN_BufferDesc
 #define SBN_MAX_PACKED_MSG_SZ (SBN_PACKED_HDR_SZ + CFE_MISSION_SB_MAX_SB_MSG_SIZE)
 
 /**
+ * @brief Values for direction parameter of filter functions.
+ */
+typedef enum
+{
+    SBN_Filter_Direction_INVALID  = 0, /* reserved value, not used */
+    SBN_Filter_Direction_INBOUND  = 1, /* aka receive */
+    SBN_Filter_Direction_OUTBOUND = 2, /* aka send */
+} SBN_Filter_Direction_Enum_t;
+
+/**
  * Filters modify messages in place, doing such things as byte swapping, packing/unpacking, etc.
  *
  * @return SBN_SUCCESS if processing nominal, SBN_IF_EMPTY if the message should not be transmitted, SBN_ERROR for
@@ -241,11 +251,17 @@ typedef struct SBN_BufferDesc
  */
 typedef struct
 {
-    SBN_ProcessorID_t  MyProcessorID;
-    SBN_SpacecraftID_t MySpacecraftID;
+    SBN_ProcessorID_t  MyProcessorIDx;
+    SBN_SpacecraftID_t MySpacecraftIDx;
 
-    SBN_ProcessorID_t  PeerProcessorID;
-    SBN_SpacecraftID_t PeerSpacecraftID;
+    SBN_ProcessorID_t  PeerProcessorIDx;
+    SBN_SpacecraftID_t PeerSpacecraftIDx;
+
+    /*
+     * Indicates the direction of message flow
+     */
+    SBN_Filter_Direction_Enum_t Direction;
+
 } SBN_Filter_Ctx_t;
 
 /**
@@ -287,42 +303,34 @@ typedef struct
     SBN_Status_t (*InitModule)(int FilterVersion, SBN_EventID_t BaseEID);
 
     /**
-     * Interface is called to apply a filter algorithm on an SB (CCSDS) message
-     * header and body.
+     * Invoked by SBN to apply a mutation to the network message
      *
-     * This API permits modification of the message.
+     * This interface operates on network-encoded message data and may modify the
+     * data to be consumable by the local cFS instance (inbound) or consumable by
+     * the peer (outbound).
      *
-     * @note The MsgBuf parameter is actually of the CFE_MSG_Message_t* pointer
-     * type, but is passed as void* for backward compatibility.
+     * A typical use case would be to apply a MsgID translation if the nodes in the
+     * network have conflicting MsgIDs and/or modifying other flags in the header.
      *
-     * @param[inout] MsgBuf The message buffer to alter in-place.
+     * Typically the inbound translation should be the exact inverse of the outbound
+     * translation, although this is not strictly required.
+     *
+     * The size parameters allow for extension or removal of parts of the message.
+     * Upon invocation, *MsgSz will point to a size_t value containing the
+     * actual size of the message that came from the peer, and this may be changed by the
+     * filter. The BufSz refers to the absolute maximum size of the buffer and must not
+     * be exceeded if the filter adds data to the message.
+     *
+     * @param[inout] NetBufD The message buffer to alter in-place.
      * @param[in] Context The context information for this message (particularly peer info.)
      *
-     * @return SBN_SUCCESS when the filter feels it processed the message successfully
+     * @retval SBN_SUCCESS when the filter feels it processed the message successfully
      *         (this doesn't necessarily mean the message was altered.)
-     *         SBN_IF_EMPTY if the filter believes the message should not be relayed.
-     *         SBN_ERROR for all other error conditions.
+     * @retval SBN_IF_EMPTY if the filter believes the message should not be relayed.
+     *         (this will cause SBN to drop the message and not forward it)
+     * @retval SBN_ERROR for all other error conditions.
      */
-    SBN_Status_t (*FilterRecv)(void *MsgBuf, SBN_Filter_Ctx_t *Context);
-
-    /**
-     * Interface is called to apply a filter algorithm on an SB (CCSDS) message
-     * header and body.
-     *
-     * This API permits modification of the message.
-     *
-     * @note The MsgBuf parameter is actually of the CFE_MSG_Message_t* pointer
-     * type, but is passed as void* for backward compatibility.
-     *
-     * @param[inout] MsgBuf The message buffer to alter in-place.
-     * @param[in] Context The context information for this message (particularly peer info.)
-     *
-     * @return SBN_SUCCESS when the filter feels it processed the message successfully
-     *         (this doesn't necessarily mean the message was altered.)
-     *         SBN_IF_EMPTY if the filter believes the message should not be relayed.
-     *         SBN_ERROR for all other error conditions.
-     */
-    SBN_Status_t (*FilterSend)(void *MsgBuf, SBN_Filter_Ctx_t *Context);
+    SBN_Status_t (*FilterMessage)(SBN_NetBufferDesc_t *NetBufD, const SBN_Filter_Ctx_t *Context);
 
     /**
      * Some filter interfaces may alter the message ID of the messages it processes.
@@ -337,43 +345,26 @@ typedef struct
      *         SBN_IF_EMPTY if the filter believes the subscription should not be relayed.
      *         SBN_ERROR for all other error conditions.
      */
-    SBN_Status_t (*RemapMID)(CFE_SB_MsgId_t *FromToMidPtr, SBN_Filter_Ctx_t *Context);
+    SBN_Status_t (*RemapMID)(CFE_SB_MsgId_t *FromToMidPtr, const SBN_Filter_Ctx_t *Context);
 
     /**
-     * Interface is called to apply a filter algorithm on an SB (CCSDS) message
-     * header, inbound direction.
+     * Interface is called to apply a simple pass/block filter algorithm on a
+     * software bus message header.
      *
      * This is a "gatekeeper" API that does not modify the message, but only checks
-     * if it should be received or not.  If this check indicates that the message
-     * should not be received, then processing can be stopped with no other actions.
+     * if it should be forwarded or not.  If this check indicates that the message
+     * should not be forwarded, then processing can be stopped with no further actions.
      *
-     * @param[in] MsgBuf The message buffer to check in-place.
+     * @param[in] Msg     The message buffer to check in-place.
      * @param[in] Context The context information for this message (particularly peer info.)
      *
-     * @return SBN_SUCCESS when the filter feels it processed the message successfully
+     * @retval SBN_SUCCESS when the filter feels it processed the message successfully
      *         (this doesn't necessarily mean the message was altered.)
-     *         SBN_IF_EMPTY if the filter believes the message should not be relayed.
-     *         SBN_ERROR for all other error conditions.
+     * @retval SBN_IF_EMPTY if the filter believes the message should not be relayed.
+     *         (this will cause SBN to drop the message and not forward it)
+     * @retval SBN_ERROR for all other error conditions.
      */
-    SBN_Status_t (*CheckInbound)(const CFE_MSG_Message_t *Msg, const SBN_Filter_Ctx_t *Context);
-
-    /**
-     * Interface is called to apply a filter algorithm on an SB (CCSDS) message
-     * header, outbound direction.
-     *
-     * This is a "gatekeeper" API that does not modify the message, but only checks
-     * if it should be forwarded to the peer.  If this check indicates that the message
-     * should not be forwarded, then processing can be stopped with no other actions.
-     *
-     * @param[in] MsgBuf The message buffer to check in-place.
-     * @param[in] Context The context information for this message (particularly peer info.)
-     *
-     * @return SBN_SUCCESS when the filter feels it processed the message successfully
-     *         (this doesn't necessarily mean the message was altered.)
-     *         SBN_IF_EMPTY if the filter believes the message should not be relayed.
-     *         SBN_ERROR for all other error conditions.
-     */
-    SBN_Status_t (*CheckOutbound)(const CFE_MSG_Message_t *Msg, const SBN_Filter_Ctx_t *Context);
+    SBN_Status_t (*CheckMessage)(const CFE_MSG_Message_t *Msg, const SBN_Filter_Ctx_t *Context);
 
 } SBN_FilterInterface_t;
 

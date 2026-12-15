@@ -253,10 +253,7 @@ SBN_Status_t FilterInitModule_Nominal(int FilterVersion, SBN_EventID_t BaseEID)
     return SBN_SUCCESS;
 } /* end InitFilterModule() */
 
-SBN_FilterInterface_t FilterInterface = { .InitModule = FilterInitModule_Nominal,
-                                          .FilterRecv = NULL,
-                                          .FilterSend = NULL,
-                                          .RemapMID   = NULL }; /* end FilterInterface */
+SBN_FilterInterface_t FilterInterface = { .InitModule = FilterInitModule_Nominal };
 
 SBN_FilterInterface_t *FilterInterfacePtr = &FilterInterface;
 

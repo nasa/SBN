@@ -112,38 +112,29 @@ SBN_Status_t SBN_Outbound_ForwardMsg(SBN_BufferDesc_t *BufD, const CFE_SB_Buffer
     SBN_Status_t SBN_Status;
     size_t       PackSz;
 
-    /* Apply the mutation filter.  This is done on a copy of the HEADER only.
-     * The intent here is to minimize the amount which is thrown out if this
-     * decides not to forward the message.  Historically the payload of SB app
-     * messages is a black box to SBN, so the filter could not have actually
-     * modified the payload in any sort of known manner. */
-    memcpy(&BufD->ProtoMsg.AppMsg, &BufPtr->Msg, sizeof(CFE_MSG_Message_t));
-    SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_OUTBOUND);
-
-    if (SBN_Status == SBN_SUCCESS)
+    PackSz = SBN_Codec_PackSbMsgHeader(SBN_NetBuffer_GetTail(&BufD->NetBuf),
+                                       SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                       &BufPtr->Msg);
+    if (PackSz != 0)
     {
-        /* This packs the result of the Mutation filter, which might be different than the original */
-        PackSz = SBN_Codec_PackSbMsgHeader(SBN_NetBuffer_GetTail(&BufD->NetBuf),
-                                           SBN_NetBuffer_GetAvail(&BufD->NetBuf),
-                                           &BufD->ProtoMsg.AppMsg);
-        if (PackSz != 0)
-        {
-            SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
-            PackSz = SBN_Codec_PackSbMsgPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf),
-                                                SBN_NetBuffer_GetAvail(&BufD->NetBuf),
-                                                &BufD->ProtoMsg.AppMsg,
-                                                BufPtr);
-        }
+        SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
 
-        if (PackSz == 0)
-        {
-            /* This is an error */
-            SBN_Status = SBN_ERROR;
-        }
-        else
-        {
-            SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
+        PackSz = SBN_Codec_PackSbMsgPayload(SBN_NetBuffer_GetTail(&BufD->NetBuf),
+                                            SBN_NetBuffer_GetAvail(&BufD->NetBuf),
+                                            BufPtr);
+    }
 
+    if (PackSz == 0)
+    {
+        /* This is an error */
+        SBN_Status = SBN_ERROR;
+    }
+    else
+    {
+        SBN_NetBuffer_Advance(&BufD->NetBuf, PackSz);
+        SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_OUTBOUND);
+        if (SBN_Status == SBN_SUCCESS)
+        {
             SBN_Status = SBN_Outbound_SendToPeer(BufD, Peer, SBN_APP_MSG);
         }
     }

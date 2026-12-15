@@ -117,7 +117,7 @@ SBN_Status_t SBN_Inbound_ForwardMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
         SBN_NetBuffer_Advance(&BufD->NetBuf, UnpackSz);
 
         /* Now apply any mutations (this may change/update the MsgId) */
-        SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_INBOUND);
+        SBN_Status = SBN_Filter_Gatekeeper(&BufD->ProtoMsg.AppMsg, Peer, SBN_Filter_Direction_INBOUND);
     }
 
     /* includes SBN_IF_EMPTY, for when filter recommends removing */
@@ -171,19 +171,47 @@ SBN_Status_t SBN_Inbound_ForwardMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *Pe
  *-----------------------------------------------------------------*/
 SBN_Status_t SBN_Inbound_ProcessMsg(SBN_BufferDesc_t *BufD, SBN_PeerRecord_t *PeerRec, SBN_MsgType_t MsgType)
 {
-    static const char FAIL_PREFIX[] = "ERROR: could not process peer message:";
-    SBN_Status_t      SBN_Status;
+    static const char    FAIL_PREFIX[] = "ERROR: could not process peer message:";
+    SBN_PeerInterface_t *Peer;
+    SBN_Status_t         SBN_Status;
+
+    Peer = SBN_Peer_GetIntfData(PeerRec);
 
     /* Everything that comes through here (including protocol messages) bumps the recv time */
-    OS_GetLocalTime(&PeerRec->Intf.LastRecv);
-    PeerRec->Intf.Counts.RecvCnt++;
+    OS_GetLocalTime(&Peer->LastRecv);
+    Peer->Counts.RecvCnt++;
 
     /* Check if message is protocol-specific (unkown to SBN core) */
     if (MsgType & SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK)
     {
         EVSSendDbg(SBN_PEERTASK_EID, "SBN received module-specific message type: 0x%08x", (unsigned int)MsgType);
-        return SBN_SUCCESS;
+        SBN_Status = SBN_FINISHED; /* benign flag to not try processing the message any more */
     }
+    else if (MsgType == SBN_APP_MSG)
+    {
+        /* [Un-]Apply any mutations (this may change/update the MsgId) */
+        /* This might change the size of the message. It will also prune the buffer to the actual size. */
+        SBN_Status = SBN_Filter_Mutation(BufD, Peer, SBN_Filter_Direction_INBOUND);
+    }
+    else
+    {
+        SBN_Status = SBN_SUCCESS;
+    }
+
+    if (SBN_Status != SBN_SUCCESS)
+    {
+        return SBN_Status;
+    }
+
+    /*
+     * For remainder of processing, prune the buffer to the actual size
+     * Up to this point, the tail position refers to the amount of data recvd from the network (frame size)
+     * and the MaxSz was the size of the holding buffer.
+     * Going forward, the raw frame size will be in MaxSz, and the tail position should track what
+     * has been _decoded_ so far, which right now is always just the SBN header.
+     */
+    BufD->NetBuf.MaxSz   = BufD->NetBuf.TailPos;
+    BufD->NetBuf.TailPos = SBN_PACKED_HDR_SZ;
 
     switch (MsgType)
     {
