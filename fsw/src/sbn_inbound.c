@@ -223,8 +223,6 @@ void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, 
     SBN_Status_t         Status;
     SBN_MsgSz_t          LocalMsgSz;
     SBN_MsgType_t        LocalMsgType;
-    SBN_ProcessorID_t    LocalProcessorID;
-    SBN_SpacecraftID_t   LocalSpacecraftID;
     SBN_NetBufferDesc_t  OrigNetBuffer;
     SBN_PeerInterface_t *Peer;
     SBN_NetInterface_t  *Net;
@@ -246,8 +244,7 @@ void SBN_Inbound_ServicePeer(SBN_PeerRecord_t *PeerRec, SBN_BufferDesc_t *BufD, 
         /* Reset the net buf */
         BufD->NetBuf = OrigNetBuffer;
 
-        Status = Net->IfOps
-                     ->RecvFromPeer(Net, Peer, &LocalMsgType, &LocalMsgSz, &LocalProcessorID, &LocalSpacecraftID, BufD);
+        Status = Net->IfOps->RecvFromPeer(Peer, &LocalMsgType, &LocalMsgSz, BufD);
 
         if (Status == SBN_IF_EMPTY)
         {
