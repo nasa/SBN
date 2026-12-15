@@ -385,11 +385,45 @@
         </EntryList>
       </ContainerDataType>
 
+      <!--
+      Types for REMAP module. Ideally these should be in a separate XML file
+      but the toolchain currently does not properly merge the outputs.  Note
+      that the tables are loaded by the "SBN" app so the interface must be
+      defined under the SBN namespace.
+      -->
+      <ContainerDataType name="RemapTblEntry" shortDescription="SBN housekeeping information">
+        <EntryList>
+          <Entry name="ProcessorID" type="BASE_TYPES/uint32" shortDescription="The ProcessorID of the peer to remap this MID for." />
+          <Entry name="SpacecraftID" type="BASE_TYPES/uint32" shortDescription="The SpacecraftID of the peer to remap this MID for." />
+
+          <!-- Note in the outbound direction the to/from would be inverted -->
+          <Entry name="FromMID" type="CFE_SB/MsgId" shortDescription="The MID from the peer as it appears in inbound data" />
+          <Entry name="ToMID" type="CFE_SB/MsgId" shortDescription="The local MID to forward to in inbound data" />
+        </EntryList>
+      </ContainerDataType>
+
+      <ArrayDataType name="RemapEntryList" dataTypeRef="RemapTblEntry">
+        <DimensionList>
+          <Dimension size="${SBN/REMAP_TABLE_SIZE}" />
+        </DimensionList>
+      </ArrayDataType>
+
+      <ContainerDataType name="RemapTbl" shortDescription="SBN Remap Filter config table">
+        <EntryList>
+          <Entry name="RemapDefaultFlag" type="BASE_TYPES/uint32" />
+          <Entry name="Entries" type="RemapEntryList" />
+        </EntryList>
+      </ContainerDataType>
     </DataTypeSet>
 
     <ComponentSet>
       <Component name="Application">
         <RequiredInterfaceSet>
+          <Interface name="RemapTbl" shortDescription="Configuration Table" type="CFE_TBL/Table">
+            <GenericTypeMapSet>
+              <GenericTypeMap name="TableDataType" type="RemapTbl" />
+            </GenericTypeMapSet>
+          </Interface>
           <Interface name="ConfTbl" shortDescription="Configuration Table" type="CFE_TBL/Table">
             <GenericTypeMapSet>
               <GenericTypeMap name="TableDataType" type="ConfTbl" />
