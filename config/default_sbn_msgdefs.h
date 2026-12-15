@@ -107,7 +107,7 @@ typedef struct SBN_PeerCmd_Payload
 typedef struct SBN_AppMsg_MetaData
 {
     SBN_MsgSz_t        MsgSz;
-    SBN_MsgType_t      MsgType;
+    SBN_MsgType_Enum_t MsgType;
     SBN_ProcessorID_t  ProcessorID;
     SBN_SpacecraftID_t SpacecraftID;
 } SBN_AppMsg_MetaData_t;
@@ -117,10 +117,10 @@ typedef struct SBN_AppMsg_Version_Payload
     uint8 Ver;
 } SBN_AppMsg_Version_Payload_t;
 
-typedef struct SBN_AppMsg_PeerSub_Entry /* checksum=bcf70b5b348f7d79 */
+typedef struct SBN_AppMsg_PeerSub_Entry
 {
-    CFE_SB_MsgId_t MsgID; /* 32  bits/4   bytes */
-    CFE_SB_Qos_t   QoS;   /* 16  bits/2   bytes */
+    CFE_SB_MsgId_t MsgID;
+    CFE_SB_Qos_t   QoS;
 } SBN_AppMsg_PeerSub_Entry_t;
 
 typedef struct SBN_AppMsg_PeerSub_Info

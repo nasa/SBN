@@ -75,7 +75,7 @@ typedef struct
     /** @brief Indicates whether to spawn tasks for send/recv; for a given netnum, probably wise to use the same
      *         TaskFlags setting.
      */
-    SBN_Task_Flag_t TaskFlags;
+    SBN_TaskFlag_Enum_t TaskFlags;
 } SBN_Peer_Entry_t;
 
 #endif /* DEFAULT_SBN_TBLDEFS_H */

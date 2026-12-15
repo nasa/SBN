@@ -25,6 +25,28 @@
 #include "sbn_pack.h"
 #include "sbn_encode.h"
 
+/** @brief CC, CmdCnt, CmdErrCnt, SubCnt, NetCnt */
+#define SBN_HK_LEN (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + (sizeof(SBN_HkCounter_t) * 4))
+
+/** @brief CC, SBN_SubCnt_t SubCnt, CFE_SB_MsgId_t Subs[SBN_MISSION_MAX_SUBS_PER_PEER] */
+#define SBN_HKMYSUBS_LEN                                                      \
+    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_SubCnt_t) \
+     + SBN_MISSION_MAX_SUBS_PER_PEER * sizeof(CFE_SB_MsgId_t))
+
+/** @brief CC, NetIdx, PeerIdx, SubCnt, Subs[SBN_MISSION_MAX_SUBS_PER_PEER] */
+#define SBN_HKPEERSUBS_LEN                                                                            \
+    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_NetIdx_t) + sizeof(SBN_PeerIdx_t) \
+     + sizeof(SBN_SubCnt_t) + SBN_MISSION_MAX_SUBS_PER_PEER * sizeof(CFE_SB_MsgId_t))
+
+/** @brief CC, SubCnt, ProcessorID, LastSend, LastRecv, SendCnt, RecvCnt, SendErrCnt, RecvErrCnt */
+#define SBN_HKPEER_LEN                                                                                    \
+    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_SubCnt_t) + sizeof(SBN_ProcessorID_t) \
+     + sizeof(SBN_Timestamp_t) * 2 + sizeof(SBN_HkCounter_t) * 4)
+
+/** @brief CC, ProtocolID, PeerCnt */
+#define SBN_HKNET_LEN \
+    (sizeof(CFE_MSG_TelemetryHeader_t) + sizeof(uint8) + sizeof(SBN_ModuleIdx_t) + sizeof(SBN_PeerIdx_t))
+
 /*----------------------------------------------------------------
  *
  * Local helper function
