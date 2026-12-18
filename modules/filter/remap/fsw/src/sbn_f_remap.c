@@ -25,21 +25,39 @@
 #include <stdlib.h> /* qsort */
 
 #include "sbn_f_remap_events.h"
+#include "sbn_error.h"
 
-const char SBN_F_REMAP_TABLE_NAME[] = "SBN_RemapTbl";
+/*
+ * The defined size of the CCSDS header.  Note this is specifically
+ * applicable to _encoded_ CCSDS spacepacket frames, it is not necessarily
+ * the same value as sizeof(CFE_MSG_Message_t), which is the size of a
+ * _decoded_ message header.
+ */
+#define SBN_F_REMAP_CCSDS_HEADER_SIZE 6
 
-bool             RemapInitialized = false;
-OS_MutexID_t     RemapMutex;
-CFE_TBL_Handle_t RemapTblHandle = 0;
-SBN_RemapTbl_t  *RemapTbl       = NULL;
-int              RemapTblCnt    = 0;
+/*
+ * The SBN filter interface version to which this module complies
+ */
+#define SBN_F_REMAP_COMPAT_VERSION 3
 
-CFE_EVS_EventID_t SBN_F_REMAP_FIRST_EID;
+static const char SBN_F_REMAP_TABLE_NAME[] = "RemapTbl";
 
-static int RemapTblVal(void *TblPtr)
+typedef struct SBN_Remap_Global
+{
+    bool             Initialized;
+    bool             EnablePassThru;
+    CFE_TBL_Handle_t TblHandle;
+    SBN_RemapTbl_t  *TblPtr;
+    uint32           TblCnt;
+} SBN_Remap_Global_t;
+
+SBN_Remap_Global_t SBN_Remap_Global;
+
+SBN_EventID_t SBN_F_REMAP_FIRST_EID;
+
+static int SBN_Remap_TblValidate(void *TblPtr)
 {
     SBN_RemapTbl_t *r = (SBN_RemapTbl_t *)TblPtr;
-    int             i = 0;
 
     switch (r->RemapDefaultFlag)
     {
@@ -52,23 +70,10 @@ static int RemapTblVal(void *TblPtr)
             return -1;
     } /* end switch */
 
-    /* Find the first "empty" entry (with a 0x0000 "from") to determine table
-     * size.
-     */
-    for (i = 0; i < SBN_REMAP_TABLE_SIZE; i++)
-    {
-        if (CFE_SB_MsgId_Equal(r->Entries[i].FromMID, CFE_SB_ValueToMsgId(0x0000)))
-        {
-            break;
-        } /* end if */
-    } /* end for */
-
-    RemapTblCnt = i;
-
     return 0;
-} /* end RemapTblVal() */
+}
 
-static int RemapTblCompar(const void *a, const void *b)
+static int SBN_Remap_CompareEntry(const void *a, const void *b)
 {
     SBN_RemapTblEntry_t *aEntry = (SBN_RemapTblEntry_t *)a;
     SBN_RemapTblEntry_t *bEntry = (SBN_RemapTblEntry_t *)b;
@@ -82,39 +87,67 @@ static int RemapTblCompar(const void *a, const void *b)
         return aEntry->ProcessorID - bEntry->ProcessorID;
     }
     return CFE_SB_MsgIdToValue(aEntry->FromMID) - CFE_SB_MsgIdToValue(bEntry->FromMID);
-} /* end RemapTblCompar() */
+}
 
-static SBN_Status_t LoadRemapTbl(void)
+static SBN_Status_t SBN_Remap_RegisterTable(void)
 {
-    SBN_RemapTbl_t *TblPtr     = NULL;
-    CFE_Status_t    CFE_Status = CFE_SUCCESS;
+    CFE_Status_t CFE_Status;
 
-    if (CFE_TBL_Register(&RemapTblHandle,
-                         SBN_F_REMAP_TABLE_NAME,
-                         sizeof(SBN_RemapTbl_t),
-                         CFE_TBL_OPT_DEFAULT,
-                         &RemapTblVal)
-        != CFE_SUCCESS)
+    CFE_Status = CFE_TBL_Register(&SBN_Remap_Global.TblHandle,
+                                  SBN_F_REMAP_TABLE_NAME,
+                                  sizeof(SBN_RemapTbl_t),
+                                  CFE_TBL_OPT_DEFAULT,
+                                  SBN_Remap_TblValidate);
+
+    if (CFE_Status < CFE_SUCCESS)
     {
         EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to register remap tbl handle");
         return SBN_ERROR;
     } /* end if */
 
-    if (CFE_TBL_Load(RemapTblHandle, CFE_TBL_SRC_FILE, SBN_REMAP_TBL_FILENAME) != CFE_SUCCESS)
+    CFE_Status = CFE_TBL_Load(SBN_Remap_Global.TblHandle, CFE_TBL_SRC_FILE, SBN_PLATFORM_REMAP_TBL_FILENAME);
+    if (CFE_Status < CFE_SUCCESS)
     {
-        EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to load remap tbl %s", SBN_REMAP_TBL_FILENAME);
-        CFE_TBL_Unregister(RemapTblHandle);
+        EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to load remap tbl %s", SBN_PLATFORM_REMAP_TBL_FILENAME);
+        /* Do not unregister - it can be loaded later */
         return SBN_ERROR;
     } /* end if */
 
     EVSSendDbg(SBN_F_REMAP_TBL_EID, "remap table loaded");
 
-    if ((CFE_Status = CFE_TBL_GetAddress((void **)&TblPtr, RemapTblHandle)) != CFE_TBL_INFO_UPDATED)
+    return SBN_SUCCESS;
+}
+
+static SBN_Status_t SBN_Remap_ReadTable(void)
+{
+    CFE_Status_t CFE_Status;
+    void        *TblPtr = NULL;
+
+    SBN_Remap_Global.TblCnt = 0;
+
+    CFE_Status = CFE_TBL_GetAddress(&TblPtr, SBN_Remap_Global.TblHandle);
+    if (CFE_Status < CFE_SUCCESS)
     {
+        /* Enables passthru mode or else this will just block all traffic */
         EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to get conf table address");
-        CFE_TBL_Unregister(RemapTblHandle);
+        SBN_Remap_Global.TblPtr = NULL;
         return SBN_ERROR;
     } /* end if */
+
+    SBN_Remap_Global.TblPtr = TblPtr;
+
+    /* Find the first "empty" entry to determine table size. */
+    while (SBN_Remap_Global.TblCnt < SBN_REMAP_TABLE_SIZE)
+    {
+        if (!CFE_SB_IsValidMsgId(SBN_Remap_Global.TblPtr->Entries[SBN_Remap_Global.TblCnt].FromMID))
+        {
+            break;
+        }
+
+        ++SBN_Remap_Global.TblCnt;
+    }
+
+    SBN_Remap_Global.EnablePassThru = (SBN_Remap_Global.TblPtr->RemapDefaultFlag == SBN_REMAP_DEFAULT_SEND);
 
     EVSSendDbg(SBN_F_REMAP_TBL_EID, "remap table address retrieved");
     /* sort the entries on <ProcessorID> and <from MID> */
@@ -123,34 +156,47 @@ static SBN_Status_t LoadRemapTbl(void)
      * consider using a non-recursive (insertion, bubble, etc) sort algorithm.
      */
 
-    qsort(TblPtr->Entries, RemapTblCnt, sizeof(SBN_RemapTblEntry_t), RemapTblCompar);
+    qsort(SBN_Remap_Global.TblPtr->Entries,
+          SBN_Remap_Global.TblCnt,
+          sizeof(SBN_RemapTblEntry_t),
+          SBN_Remap_CompareEntry);
     EVSSendDbg(SBN_F_REMAP_TBL_EID, "remap table sorted");
 
-    CFE_TBL_Modified(RemapTblHandle);
-
-    RemapTbl = TblPtr;
+    CFE_TBL_Modified(SBN_Remap_Global.TblHandle);
 
     return SBN_SUCCESS;
-} /* end LoadRemapTbl() */
+}
 
 /* finds the entry or the one that would immediately follow it */
-static int BinarySearch(void  *Entries,
-                        void  *SearchEntry,
-                        size_t EntryCnt,
-                        size_t EntrySz,
-                        int (*EntryCompare)(const void *, const void *))
+static const void *SBN_Remap_BinarySearch(const void *Entries,
+                                          const void *SearchEntry,
+                                          size_t      EntryCnt,
+                                          size_t      EntrySz,
+                                          int (*EntryCompare)(const void *, const void *))
 {
-    int start, end, midpoint, found;
+    int32       start;
+    int32       end;
+    int32       midpoint;
+    int32       c;
+    const void *EntryPtr;
 
-    for (start = 0, end = EntryCnt - 1, found = 0; found == 0 && start <= end;)
+    EntryPtr = NULL;
+    start    = 0;
+    end      = (int)EntryCnt - 1;
+
+    while (start <= end)
     {
         midpoint = (end + start) / 2;
-        int c    = EntryCompare(SearchEntry, (uint8 *)Entries + EntrySz * midpoint);
+        EntryPtr = (const uint8 *)Entries + (EntrySz * midpoint);
+
+        c = EntryCompare(SearchEntry, EntryPtr);
         if (c == 0)
         {
-            return midpoint;
+            break;
         }
-        else if (c > 0)
+
+        EntryPtr = NULL;
+        if (c > 0)
         {
             start = midpoint + 1;
         }
@@ -160,199 +206,204 @@ static int BinarySearch(void  *Entries,
         } /* end if */
     } /* end while */
 
-    if (found == 0)
-    {
-        return EntryCnt;
-    } /* end if */
+    return EntryPtr;
+}
 
-    return midpoint;
-} /* end BinarySearch() */
-
-static int RemapTblSearch(uint32 ProcessorID, uint32 SpacecraftID, CFE_SB_MsgId_t MID)
+static const SBN_RemapTblEntry_t *SBN_Remap_TblSearch(uint32 ProcessorID, uint32 SpacecraftID, CFE_SB_MsgId_t MID)
 {
-    SBN_RemapTblEntry_t Entry = { ProcessorID, SpacecraftID, MID, { 0 } };
-    return BinarySearch(RemapTbl->Entries, &Entry, RemapTblCnt, sizeof(SBN_RemapTblEntry_t), RemapTblCompar);
-} /* end RemapTblSearch() */
+    const SBN_RemapTblEntry_t *Result;
+    const SBN_RemapTblEntry_t  Entry = { ProcessorID, SpacecraftID, MID, { 0 } };
 
-static SBN_Status_t Remap(void *msg, SBN_Filter_Ctx_t *Context)
-{
-    CFE_SB_MsgId_t     FromMID = CFE_SB_ValueToMsgId(0x0000), ToMID = CFE_SB_ValueToMsgId(0x0000);
-    CFE_MSG_Message_t *CFE_MsgPtr = msg;
-
-    if (CFE_MSG_GetMsgId(CFE_MsgPtr, &FromMID) != CFE_SUCCESS)
+    if (SBN_Remap_Global.TblPtr != NULL)
     {
-        EVSSendErr(SBN_F_REMAP_EID, "unable to get apid");
-        return SBN_ERROR;
-    } /* end if */
-
-    if (OS_MutSemTake(RemapMutex) != OS_SUCCESS)
-    {
-        EVSSendErr(SBN_F_REMAP_EID, "unable to take mutex");
-        return SBN_ERROR;
-    } /* end if */
-
-    int i = RemapTblSearch(Context->PeerProcessorID, Context->PeerSpacecraftID, FromMID);
-
-    if (i < RemapTblCnt && RemapTbl->Entries[i].ProcessorID == Context->PeerProcessorID
-        && RemapTbl->Entries[i].SpacecraftID == Context->PeerSpacecraftID
-        && CFE_SB_MsgId_Equal(RemapTbl->Entries[i].FromMID, FromMID))
-    {
-        ToMID = RemapTbl->Entries[i].ToMID;
+        Result = SBN_Remap_BinarySearch(SBN_Remap_Global.TblPtr->Entries,
+                                        &Entry,
+                                        SBN_Remap_Global.TblCnt,
+                                        sizeof(SBN_RemapTblEntry_t),
+                                        SBN_Remap_CompareEntry);
     }
     else
     {
-        if (RemapTbl->RemapDefaultFlag == SBN_REMAP_DEFAULT_SEND)
-        {
-            ToMID = FromMID;
-        } /* end if */
-    } /* end if */
+        Result = NULL;
+    }
 
-    if (OS_MutSemGive(RemapMutex) != OS_SUCCESS)
+    return Result;
+}
+
+static CFE_SB_MsgId_t
+SBN_Remap_Translate(CFE_SB_MsgId_t FromMID, SBN_ProcessorID_t ProcessorID, SBN_SpacecraftID_t SpacecraftID)
+{
+    CFE_SB_MsgId_t             ToMID;
+    const SBN_RemapTblEntry_t *RemapEntry;
+
+    RemapEntry = SBN_Remap_TblSearch(ProcessorID, SpacecraftID, FromMID);
+    if (RemapEntry != NULL)
     {
-        EVSSendErr(SBN_F_REMAP_EID, "unable to give mutex");
-        return SBN_ERROR;
-    } /* end if */
+        ToMID = RemapEntry->ToMID;
+    }
+    else if (SBN_Remap_Global.EnablePassThru)
+    {
+        ToMID = FromMID;
+    }
+    else
+    {
+        ToMID = CFE_SB_INVALID_MSG_ID;
+    }
 
-    if (CFE_SB_MsgId_Equal(ToMID, CFE_SB_ValueToMsgId(0x0000)))
+    return ToMID;
+}
+
+static SBN_Status_t SBN_Remap_ProcessMsg(SBN_NetBufferDesc_t *NetBufD, const SBN_Filter_Ctx_t *Context)
+{
+    CFE_SB_MsgId_t      MsgId;
+    CFE_SB_MsgId_Atom_t MsgIdVal;
+    uint8              *MsgBytes;
+
+    if (SBN_NetBuffer_GetPosition(NetBufD) < SBN_F_REMAP_CCSDS_HEADER_SIZE)
+    {
+        return SBN_ERROR; /* this is not a valid CCSDS message, as the header size is specified to be 6 bytes */
+    }
+
+    MsgBytes = SBN_NetBuffer_GetPtr(NetBufD, 0);
+
+    /* Note: this operates on an _encoded_ CCSDS message frame.  It may or may not match the CFE_MSG_Message_t
+     * struct.  It will, however, match the specified format from the CCSDS spacepacket definition (Book 133).
+     * The traditional CFS MsgID is simply the first two bytes of the CCSDS message. */
+
+    MsgIdVal  = (MsgBytes[0] << 8);
+    MsgIdVal |= MsgBytes[1];
+    MsgId     = CFE_SB_ValueToMsgId(MsgIdVal);
+
+    /* now translate it */
+    MsgId = SBN_Remap_Translate(MsgId, Context->PeerProcessorIDx, Context->PeerSpacecraftIDx);
+
+    if (!CFE_SB_IsValidMsgId(MsgId))
     {
         return SBN_IF_EMPTY; /* signal to the core app that this filter recommends not sending this message */
-    } /* end if */
+    }
 
-    if (CFE_MSG_SetMsgId(CFE_MsgPtr, ToMID) != CFE_SUCCESS)
-    {
-        EVSSendErr(SBN_F_REMAP_EID, "unable to set msgid");
-        return SBN_ERROR;
-    } /* end if */
-
-    return SBN_SUCCESS;
-} /* end Remap() */
-
-static SBN_Status_t Remap_MID(CFE_SB_MsgId_t *InOutMsgIdPtr, SBN_Filter_Ctx_t *Context)
-{
-    int i = 0;
-
-    EVSSendDbg(SBN_F_REMAP_TBL_EID, "Remap check 0x%04X", CFE_SB_MsgIdToValue(*InOutMsgIdPtr));
-    for (i = 0; i < RemapTblCnt; i++)
-    {
-        if (RemapTbl->Entries[i].ProcessorID == Context->PeerProcessorID
-            && RemapTbl->Entries[i].SpacecraftID == Context->PeerSpacecraftID
-            && CFE_SB_MsgId_Equal(RemapTbl->Entries[i].ToMID, *InOutMsgIdPtr))
-        {
-            *InOutMsgIdPtr = RemapTbl->Entries[i].FromMID;
-            EVSSendDbg(SBN_F_REMAP_TBL_EID, " --> 0x%04X", CFE_SB_MsgIdToValue(*InOutMsgIdPtr));
-            return SBN_SUCCESS;
-        } /* end if */
-    } /* end for */
+    /* now put it back */
+    MsgIdVal    = CFE_SB_MsgIdToValue(MsgId);
+    MsgBytes[0] = (MsgIdVal >> 8) & 0xFF;
+    MsgBytes[1] = MsgIdVal & 0xFF;
 
     return SBN_SUCCESS;
-} /* end Remap_MID() */
+}
 
-static SBN_Status_t UnloadRemapTbl(void)
+static SBN_Status_t SBN_Remap_ProcessMID(CFE_SB_MsgId_t *InOutMsgIdPtr, const SBN_Filter_Ctx_t *Context)
 {
+    const SBN_RemapTblEntry_t *RemapEntry;
+
+    RemapEntry = SBN_Remap_TblSearch(Context->PeerProcessorIDx, Context->PeerSpacecraftIDx, *InOutMsgIdPtr);
+    if (RemapEntry != NULL)
+    {
+        *InOutMsgIdPtr = RemapEntry->ToMID;
+        EVSSendDbg(SBN_F_REMAP_TBL_EID, " --> 0x%04X", CFE_SB_MsgIdToValue(*InOutMsgIdPtr));
+    }
+    else if (!SBN_Remap_Global.EnablePassThru)
+    {
+        /*
+         * The EnablePassThru determines what happens if its not in the table:
+         *  true => forward them through as-is, no change
+         *  false => drop them (all valid msgids _must_ be in table)
+         */
+        *InOutMsgIdPtr = CFE_SB_INVALID_MSG_ID;
+    }
+
+    return SBN_SUCCESS;
+}
+
+static SBN_Status_t SBN_Remap_UnloadTbl(void)
+{
+    if (CFE_TBL_ReleaseAddress(SBN_Remap_Global.TblHandle) == CFE_SUCCESS)
+    {
+        SBN_Remap_Global.TblPtr = NULL;
+    }
+
     //  Check the handle to a previously-registered table
-    if (CFE_TBL_GetStatus(RemapTblHandle) == CFE_SUCCESS)
+    if (CFE_TBL_GetStatus(SBN_Remap_Global.TblHandle) == CFE_SUCCESS)
     {
         // Unregister and free resources used by table
-        if (CFE_TBL_Unregister(RemapTblHandle) != CFE_SUCCESS)
+        if (CFE_TBL_Unregister(SBN_Remap_Global.TblHandle) != CFE_SUCCESS)
         {
             EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to unregister table");
         }
-        RemapTbl = NULL;
+        SBN_Remap_Global.TblHandle = CFE_TBL_BAD_TABLE_HANDLE;
     }
     else
     {
         EVSSendErr(SBN_F_REMAP_TBL_EID, "unable to get registered table");
-        return SBN_ERROR;
     }
 
     return SBN_SUCCESS;
 }
 
-static SBN_Status_t Deinit(CFE_EVS_EventID_t BaseEID)
+static SBN_Status_t SBN_Remap_Deinit(SBN_EventID_t BaseEID)
 {
-    if (OS_MutSemTake(RemapMutex) != OS_SUCCESS)
-    {
-        EVSSendErr(BaseEID, "unable to take mutex");
-        return SBN_ERROR;
-    } /* end if */
-
-    if (UnloadRemapTbl() != SBN_SUCCESS)
+    if (SBN_Remap_UnloadTbl() != SBN_SUCCESS)
     {
         EVSSendErr(BaseEID, "unable to unload table");
-        return SBN_ERROR;
     }
 
-    if (OS_MutSemGive(RemapMutex) != OS_SUCCESS)
-    {
-        EVSSendErr(BaseEID, "unable to give mutex");
-        return SBN_ERROR;
-    } /* end if */
-
-    if (OS_ObjectIdDefined(RemapMutex))
-    {
-        if (OS_MutSemDelete(RemapMutex) != OS_SUCCESS)
-        {
-            EVSSendErr(BaseEID, "unable to delete mutex");
-            return SBN_ERROR;
-        }
-        RemapMutex = OS_OBJECT_ID_UNDEFINED;
-    }
-
-    RemapInitialized = false;
+    SBN_Remap_Global.Initialized = false;
 
     return SBN_SUCCESS;
 }
 
-static SBN_Status_t Init(int Version, CFE_EVS_EventID_t BaseEID)
+static SBN_Status_t SBN_Remap_Init(int Version, SBN_EventID_t BaseEID)
 {
     CFE_ES_TaskInfo_t TaskInfo;
-    OS_Status_t       OS_Status;
     CFE_Status_t      CFE_Status;
-
-    RemapMutex = OS_OBJECT_ID_UNDEFINED;
+    CFE_ES_TaskId_t   TskId;
 
     SBN_F_REMAP_FIRST_EID = BaseEID;
 
-    if (Version != 2) /* TODO: define */
+    if (Version != SBN_F_REMAP_COMPAT_VERSION)
     {
-        EVSSendErr(BaseEID, "version mismatch: expected %d, got %d", 1, Version);
+        EVSSendErr(BaseEID, "version mismatch: expected %d, got %d", SBN_F_REMAP_COMPAT_VERSION, Version);
         return SBN_ERROR;
     } /* end if */
 
     /* get task name to retrieve table after loading */
-    CFE_ES_TaskId_t TskId;
     CFE_ES_GetTaskID(&TskId);
-    if ((CFE_Status = CFE_ES_GetTaskInfo(&TaskInfo, TskId)) != CFE_SUCCESS)
+    CFE_Status = CFE_ES_GetTaskInfo(&TaskInfo, TskId);
+    if (CFE_Status != CFE_SUCCESS)
     {
         EVSSendErr(BaseEID, "SBN failed to get task info (%d)", (int)CFE_Status);
         return SBN_ERROR;
     } /* end if */
 
-    if (RemapInitialized)
+    if (SBN_Remap_Global.Initialized)
     {
         EVSSendErr(BaseEID, "already initialized.");
-        if (Deinit(BaseEID) != SBN_SUCCESS)
+        if (SBN_Remap_Deinit(BaseEID) != SBN_SUCCESS)
         {
             EVSSendErr(BaseEID, "unable to deinitialize SBN_F_Remap");
         }
     }
 
-    OS_Status = OS_MutSemCreate(&RemapMutex, "SBN_F_Remap", 0);
-    if (OS_Status != OS_SUCCESS)
+    if (SBN_Remap_RegisterTable() != SBN_SUCCESS)
     {
-        return SBN_ERROR;
-    } /* end if */
-
-    if (LoadRemapTbl() != SBN_SUCCESS)
+        EVSSendErr(BaseEID, "unable to register remap table");
+        SBN_Remap_Global.EnablePassThru = true; /* TBD */
+    }
+    else if (SBN_Remap_ReadTable() != SBN_SUCCESS)
     {
-        EVSSendErr(BaseEID, "unable to load remap table");
+        EVSSendErr(BaseEID, "unable to read remap table");
+        SBN_Remap_Global.EnablePassThru = true; /* TBD */
     }
 
-    RemapInitialized = true;
+    SBN_Remap_Global.Initialized = true;
 
     EVSSendInfo(BaseEID, "SBN_F_Remap Lib Initialized.");
 
     return SBN_SUCCESS;
 } /* end Init() */
 
-SBN_FilterInterface_t SBN_F_Remap = { Init, Remap, Remap, Remap_MID };
+/* clang-format off */
+SBN_FilterInterface_t SBN_F_Remap =
+{
+    .InitModule = SBN_Remap_Init,
+    .FilterMessage = SBN_Remap_ProcessMsg,
+    .RemapMID = SBN_Remap_ProcessMID
+};

@@ -21,6 +21,7 @@
 #include "cfe.h"
 #include "cfe_endian.h"
 #include "sbn_tcp_events.h"
+#include "sbn_error.h"
 
 #include <string.h>
 #include <errno.h>
@@ -66,16 +67,16 @@ typedef struct
     OS_SockAddr_t  Addr;
     uint8          BufNum; /* outgoing buffer */
     osal_id_t      Socket; /* server socket */
-    SBN_TCP_Conn_t Conns[SBN_MAX_PEER_CNT];
+    SBN_TCP_Conn_t Conns[SBN_MISSION_MAX_PEER_CNT];
 } SBN_TCP_Net_t;
 
-CFE_EVS_EventID_t SBN_TCP_FIRST_EID = 0;
+SBN_EventID_t SBN_TCP_FIRST_EID = 0;
 
 #define EXP_VERSION 6
 
-static SBN_ProtocolOutlet_t SBN;
+static SBN_ProtocolOutlet_t TCP_ProtocolOutlet;
 
-static SBN_Status_t Init(int Version, CFE_EVS_EventID_t EID, SBN_ProtocolOutlet_t *Outlet)
+static SBN_Status_t Init(int Version, SBN_EventID_t EID, SBN_ProtocolOutlet_t *Outlet)
 {
     SBN_TCP_FIRST_EID = EID;
     if (Version != EXP_VERSION) /* TODO: define */
@@ -90,7 +91,7 @@ static SBN_Status_t Init(int Version, CFE_EVS_EventID_t EID, SBN_ProtocolOutlet_
         return SBN_ERROR;
     } /* end if */
 
-    memcpy(&SBN, Outlet, sizeof(SBN));
+    memcpy(&TCP_ProtocolOutlet, Outlet, sizeof(TCP_ProtocolOutlet));
 
     OS_printf("SBN_TCP Lib Initialized.\n");
     return SBN_SUCCESS;
@@ -141,7 +142,7 @@ static SBN_Status_t ConfAddr(OS_SockAddr_t *Addr, const char *Address)
     return SBN_SUCCESS;
 } /* end ConfAddr() */
 
-static uint8 SendBufs[SBN_MAX_NETS][SBN_MAX_PACKED_MSG_SZ];
+static uint8 SendBufs[SBN_PLATFORM_MAX_NETS][SBN_MAX_PACKED_MSG_SZ];
 static int   SendBufCnt = 0;
 
 static SBN_TCP_Conn_t *NewConn(SBN_TCP_Net_t *NetData, osal_id_t Socket)
@@ -151,10 +152,10 @@ static SBN_TCP_Conn_t *NewConn(SBN_TCP_Net_t *NetData, osal_id_t Socket)
 
     int ConnID = 0;
 
-    for (ConnID = 0; ConnID < SBN_MAX_PEER_CNT && NetData->Conns[ConnID].InUse; ConnID++)
+    for (ConnID = 0; ConnID < SBN_MISSION_MAX_PEER_CNT && NetData->Conns[ConnID].InUse; ConnID++)
         ;
 
-    if (ConnID == SBN_MAX_PEER_CNT)
+    if (ConnID == SBN_MISSION_MAX_PEER_CNT)
     {
         return NULL;
     } /* end if */
@@ -183,7 +184,7 @@ static void Disconnected(SBN_PeerInterface_t *Peer)
         PeerData->Conn = NULL;
     } /* end if */
 
-    SBN.Disconnected(Peer);
+    TCP_ProtocolOutlet.Disconnected(Peer);
 } /* end Disconnected() */
 
 static SBN_Status_t LoadNet(SBN_NetInterface_t *Net, const char *Address)
@@ -204,7 +205,7 @@ static SBN_Status_t LoadNet(SBN_NetInterface_t *Net, const char *Address)
     return Status;
 } /* end LoadNet() */
 
-static uint8 RecvBufs[SBN_MAX_PEER_CNT][SBN_MAX_PACKED_MSG_SZ];
+static uint8 RecvBufs[SBN_MISSION_MAX_PEER_CNT][SBN_MAX_PACKED_MSG_SZ];
 static uint8 RecvBufCnt = 0;
 
 static SBN_Status_t LoadPeer(SBN_PeerInterface_t *Peer, const char *Address)
@@ -344,7 +345,7 @@ static void CheckNet(SBN_NetInterface_t *Net)
                     Conn->PeerInterface = Peer;
                     PeerData->Conn      = Conn;
 
-                    SBN.Connected(Peer);
+                    TCP_ProtocolOutlet.Connected(Peer);
                 } /* end if */
             } /* end if */
         } /* end if */
@@ -363,7 +364,8 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
         return 0;
     } /* end if */
 
-    SBN.PackMsg(&SendBufs[NetData->BufNum], MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Msg);
+    TCP_ProtocolOutlet
+        .PackMsg(&SendBufs[NetData->BufNum], MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Msg);
     int32 sent_size = OS_write(PeerData->Conn->Socket, &SendBufs[NetData->BufNum], MsgSz + SBN_PACKED_HDR_SZ);
     if ((sent_size < 0) || (sent_size < MsgSz + SBN_PACKED_HDR_SZ))
     {
@@ -408,8 +410,8 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
 static SBN_Status_t Recv(SBN_NetInterface_t *Net,
                          SBN_MsgType_t      *MsgTypePtr,
                          SBN_MsgSz_t        *MsgSzPtr,
-                         CFE_ProcessorID_t  *ProcessorIDPtr,
-                         CFE_SpacecraftID_t *SpacecraftIDPtr,
+                         SBN_ProcessorID_t  *ProcessorIDPtr,
+                         SBN_SpacecraftID_t *SpacecraftIDPtr,
                          void               *MsgBuf)
 {
     OS_FdSet           FdSet;
@@ -425,7 +427,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
 
     OS_SelectFdZero(&FdSet);
 
-    for (ConnID = 0; ConnID < SBN_MAX_PEER_CNT; ConnID++)
+    for (ConnID = 0; ConnID < SBN_MISSION_MAX_PEER_CNT; ConnID++)
     {
         if (NetData->Conns[ConnID].InUse)
         {
@@ -438,7 +440,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
         return SBN_IF_EMPTY;
     } /* end if */
 
-    for (ConnID = 0; ConnID < SBN_MAX_PEER_CNT; ConnID++)
+    for (ConnID = 0; ConnID < SBN_MISSION_MAX_PEER_CNT; ConnID++)
     {
         SBN_TCP_Conn_t *Conn = &NetData->Conns[ConnID];
 
@@ -492,7 +494,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
 
                 if (Received <= 0)
                 {
-                    CFE_ProcessorID_t ProcessorID = -1;
+                    SBN_ProcessorID_t ProcessorID = -1;
                     if (Conn->PeerInterface != NULL)
                     {
                         ProcessorID = Conn->PeerInterface->ProcessorID;
@@ -512,7 +514,8 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
             } /* end if */
 
             /* we have the complete body, decode! */
-            if (SBN.UnpackMsg(&RecvBufs[Conn->BufNum], MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, MsgBuf)
+            if (TCP_ProtocolOutlet
+                    .UnpackMsg(&RecvBufs[Conn->BufNum], MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, MsgBuf)
                 == false)
             {
                 return SBN_ERROR;
@@ -535,7 +538,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net,
 
                         Conn->PeerInterface = PeerInterface;
 
-                        SBN.Connected(PeerInterface);
+                        TCP_ProtocolOutlet.Connected(PeerInterface);
 
                         break;
                     } /* end if */
