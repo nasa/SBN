@@ -30,7 +30,7 @@
 
 typedef int32 SBN_Status_t;
 
-typedef enum
+enum
 {
     SBN_UDP            = 1,
     SBN_TCP            = 2,
@@ -40,7 +40,7 @@ typedef enum
     SBN_SERIAL         = 6,
     SBN_1553           = 7,
     SBN_DTN            = 8,
-} SBN_Protocol_t;
+};
 
 typedef enum
 {
